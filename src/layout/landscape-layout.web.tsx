@@ -22,14 +22,12 @@ import RecurringMovementsCard from '@/src/components/cards/movements/recurring-m
 import UnconfirmedMovementsCard from '@/src/components/cards/movements/unconfirmed-movements-card';
 
 // Chart components
-import {
-  BreakdownStackedChart,
-  IncomeExpenseChart,
-  StackedBarChart,
-} from '@/src/components/charts';
+import { BreakdownStackedChart } from '@/src/components/charts';
 import ChartFocusPanel from '@/src/components/charts/chart-focus-panel.web';
+import { ForecastChart, ForecastFocusPanel } from '@/src/components/charts/forecast-chart';
 import Card from '@/src/components/core/card';
 import { ChartDataHelper } from '@/src/helpers/ChartDataHelper';
+import { buildCashFlowForecast } from '@/src/helpers/CashFlowForecast';
 import { EXCLUDED_CATEGORIES } from '@/src/constants/categories';
 import type { MonthlyData, IncomeExpenseData, PeriodBreakdownData } from '@/src/types/charts';
 
@@ -67,7 +65,7 @@ export function LandscapeLayout() {
   const backgroundColor = useThemeColor({ light: '#F2F5F3', dark: '#171A18' }, 'background');
 
   // Get data from centralized context
-  const { accounts, movements, transactions, calculateForecast, isLoading, reloadData } =
+  const { accounts, movements, transactions, recurringMovements, isLoading, error, reloadData } =
     useDataContext();
 
   const { user, logout } = useAuthContext();
@@ -140,6 +138,26 @@ export function LandscapeLayout() {
     const [day, month, year] = dateRange.endDate.split('-').map(Number);
     return new Date(year, month - 1, day);
   }, [dateRange.endDate]);
+
+  const buildForecast = useCallback(
+    (monthlyWindow?: number) =>
+      buildCashFlowForecast({
+        movements,
+        recurringMovements,
+        account: selectedAccount,
+        startDate: dateRange.startDate,
+        endDate: dateRange.endDate,
+        monthlyWindow,
+      }),
+    [movements, recurringMovements, selectedAccount, dateRange.startDate, dateRange.endDate],
+  );
+  const forecast = useMemo(() => buildForecast(), [buildForecast]);
+  const showMonthlyFocus =
+    chartViewMode === 'months' && (expandedChart === 'balance' || expandedChart === 'cashflow');
+  const focusedForecast = useMemo(
+    () => (showMonthlyFocus ? buildForecast(12) : forecast),
+    [buildForecast, forecast, showMonthlyFocus],
+  );
 
   useEffect(() => {
     setHoveredChartPeriod(null);
@@ -367,6 +385,12 @@ export function LandscapeLayout() {
       ),
     [chartViewMode, incomeExpenseMonthly, incomeExpenseYearly, inSelectedWindow],
   );
+  const forecastProps = {
+    forecast,
+    isLoading,
+    error,
+    balanceHistory: balanceHistoryData,
+  };
   const breakdownData = useMemo(
     () =>
       (chartViewMode === 'months' ? breakdownMonthly : breakdownYearly).filter(inSelectedWindow),
@@ -473,11 +497,6 @@ export function LandscapeLayout() {
     }
     return availableAccounts.find((a) => a.name === selectedAccount);
   }, [availableAccounts, selectedAccount]);
-
-  // Calculate forecast for selected date range
-  const forecast = useMemo(() => {
-    return calculateForecast(dateRange.startDate, dateRange.endDate);
-  }, [calculateForecast, dateRange]);
 
   if (showMap) {
     return (
@@ -681,30 +700,17 @@ export function LandscapeLayout() {
           <LayoutColumn flex={1.08}>
             <Card color={textColor} style={{ flex: 1 }} compact>
               <View style={styles.chartHeader}>
-                <RNText style={[styles.chartTitle, { color: mutedTextColor }]}>
-                  Balance history
-                </RNText>
+                <RNText style={[styles.chartTitle, { color: mutedTextColor }]}>Balance</RNText>
                 <Pressable
                   onPress={() => setExpandedChart('balance')}
                   accessibilityRole="button"
-                  accessibilityLabel="Expand balance history"
+                  accessibilityLabel="Expand balance"
                   style={styles.expandButton}
                 >
                   <MaterialIcons name="open-in-full" size={15} color={mutedTextColor} />
                 </Pressable>
               </View>
-              <StackedBarChart
-                data={balanceHistoryData}
-                showLabels={true}
-                showYAxis={true}
-                showLegend={false}
-                showTotal={false}
-                viewMode={chartViewMode}
-                scrollable
-                selectedKey={selectedChartPeriod}
-                onHoverKeyChange={setHoveredChartPeriod}
-                onSelectKey={setPinnedChartPeriod}
-              />
+              <ForecastChart kind="balance" {...forecastProps} />
             </Card>
           </LayoutColumn>
 
@@ -724,16 +730,7 @@ export function LandscapeLayout() {
                   <MaterialIcons name="open-in-full" size={15} color={mutedTextColor} />
                 </Pressable>
               </View>
-              <IncomeExpenseChart
-                data={incomeExpenseData}
-                showLabels={true}
-                showYAxis={true}
-                viewMode={chartViewMode}
-                scrollable
-                selectedKey={selectedChartPeriod}
-                onHoverKeyChange={setHoveredChartPeriod}
-                onSelectKey={setPinnedChartPeriod}
-              />
+              <ForecastChart kind="cashflow" {...forecastProps} showLegend={false} />
             </Card>
           </LayoutColumn>
 
@@ -800,7 +797,7 @@ export function LandscapeLayout() {
           </LayoutColumn>
         </LayoutRow>
 
-        {/* Row 2: Movements, Recurrent, and Unconfirmed side by side */}
+        {/* Movements, Recurrent, and Unconfirmed side by side */}
         <LayoutRow flex={1} gap={16}>
           <LayoutColumn flex={1.2}>
             <MovementsCard
@@ -852,25 +849,34 @@ export function LandscapeLayout() {
         {drawerContent?.type === 'settings' && <SettingsView user={user} logout={logout} />}
       </SideDrawer>
 
-      {expandedChart && (
-        <ChartFocusPanel
-          kind={expandedChart}
-          viewMode={chartViewMode}
-          selectedKey={selectedChartPeriod}
-          onHoverKeyChange={setHoveredChartPeriod}
-          onSelectKey={setPinnedChartPeriod}
-          onClose={() => setExpandedChart(null)}
-          balanceData={balanceHistoryData}
-          incomeExpenseData={incomeExpenseData}
-          breakdownData={breakdownData}
-          breakdownType={breakdownType}
-          breakdownGroupBy={breakdownGroupBy}
-          onBreakdownTypeChange={setBreakdownType}
-          onBreakdownGroupByChange={setBreakdownGroupBy}
-          breakdownGroupByDisabled={selectedAccount !== 'All'}
-          accountName={selectedAccount}
-        />
-      )}
+      {expandedChart &&
+        (expandedChart !== 'breakdown' ? (
+          <ForecastFocusPanel
+            kind={expandedChart}
+            account={selectedAccount}
+            onClose={() => setExpandedChart(null)}
+            {...forecastProps}
+            forecast={focusedForecast}
+          />
+        ) : (
+          <ChartFocusPanel
+            kind={expandedChart}
+            viewMode={chartViewMode}
+            selectedKey={selectedChartPeriod}
+            onHoverKeyChange={setHoveredChartPeriod}
+            onSelectKey={setPinnedChartPeriod}
+            onClose={() => setExpandedChart(null)}
+            balanceData={balanceHistoryData}
+            incomeExpenseData={incomeExpenseData}
+            breakdownData={breakdownData}
+            breakdownType={breakdownType}
+            breakdownGroupBy={breakdownGroupBy}
+            onBreakdownTypeChange={setBreakdownType}
+            onBreakdownGroupByChange={setBreakdownGroupBy}
+            breakdownGroupByDisabled={selectedAccount !== 'All'}
+            accountName={selectedAccount}
+          />
+        ))}
 
       {/* Toast notification */}
       <Toast

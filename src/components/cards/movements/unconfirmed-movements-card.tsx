@@ -7,6 +7,7 @@ import Card from '@/src/components/core/card';
 import { usePlatformContext } from '@/src/state/PlatformProvider';
 import { useThemeColor } from '@/src/hooks/use-theme-color';
 import { useDataContext } from '@/src/state/DataProvider';
+import ChartSkeleton from '@/src/components/charts/chart-skeleton';
 import { useAuthContext } from '@/src/state/AuthProvider';
 import { formatDateForDisplay, compareDates } from '@/src/utils/dateUtils';
 import { router } from 'expo-router';
@@ -39,7 +40,7 @@ interface UnconfirmedMovementsCardProps {
 }
 
 const UnconfirmedMovementsCard: React.FC<UnconfirmedMovementsCardProps> = ({ onMovementPress }) => {
-  const { unconfirmedMovements, categories } = useDataContext();
+  const { unconfirmedMovements, categories, isLoading } = useDataContext();
   const { selectedSpreadsheetId } = useAuthContext();
   const { orientation } = usePlatformContext();
   const isLandscape = orientation === 'landscape';
@@ -191,11 +192,15 @@ const UnconfirmedMovementsCard: React.FC<UnconfirmedMovementsCardProps> = ({ onM
         label={isWeb || isLandscape ? 'Unconfirmed movements' : ''}
         style={isLandscape ? { flex: 1 } : undefined}
       >
-        <MovementEmptyState
-          icon="check-circle"
-          title="You're all set!"
-          description="No unconfirmed movements to review"
-        />
+        {isLoading ? (
+          <ChartSkeleton variant="list" itemCount={3} />
+        ) : (
+          <MovementEmptyState
+            icon="check-circle"
+            title="You're all set!"
+            description="No unconfirmed movements to review"
+          />
+        )}
       </Card>
     );
   }

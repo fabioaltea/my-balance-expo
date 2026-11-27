@@ -23,6 +23,7 @@ import UnconfirmedMovementsCard from '@/src/components/cards/movements/unconfirm
 
 // Chart components
 import { BreakdownStackedChart } from '@/src/components/charts';
+import ChartSkeleton from '@/src/components/charts/chart-skeleton';
 import ChartFocusPanel from '@/src/components/charts/chart-focus-panel.web';
 import { ForecastChart, ForecastFocusPanel } from '@/src/components/charts/forecast-chart';
 import Card from '@/src/components/core/card';
@@ -782,17 +783,21 @@ export function LandscapeLayout() {
                   </Pressable>
                 </View>
               </View>
-              <BreakdownStackedChart
-                data={breakdownData}
-                groupBy={breakdownGroupBy}
-                showLabels={true}
-                showYAxis={true}
-                viewMode={chartViewMode}
-                scrollable
-                selectedKey={selectedChartPeriod}
-                onHoverKeyChange={setHoveredChartPeriod}
-                onSelectKey={setPinnedChartPeriod}
-              />
+              {isLoading ? (
+                <ChartSkeleton variant="bars" />
+              ) : (
+                <BreakdownStackedChart
+                  data={breakdownData}
+                  groupBy={breakdownGroupBy}
+                  showLabels={true}
+                  showYAxis={true}
+                  viewMode={chartViewMode}
+                  scrollable
+                  selectedKey={selectedChartPeriod}
+                  onHoverKeyChange={setHoveredChartPeriod}
+                  onSelectKey={setPinnedChartPeriod}
+                />
+              )}
             </Card>
           </LayoutColumn>
         </LayoutRow>

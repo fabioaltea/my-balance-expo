@@ -127,7 +127,7 @@ export function ForecastChart({
   const expense = useThemeColor({ light: '#B75E57', dark: '#F09292' }, 'tint');
   const colors = { income, expense };
 
-  if (isLoading) return <ChartSkeleton variant="forecast" height={120} />;
+  if (isLoading) return <ChartSkeleton variant="line" height={height} />;
   if (!forecast || error) {
     return (
       <View style={[styles.empty, height ? { height } : undefined]}>

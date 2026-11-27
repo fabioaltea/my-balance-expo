@@ -44,6 +44,8 @@ interface RecurringMovementWithPending {
   periodTotal: number;
 }
 
+import ChartSkeleton from '@/src/components/charts/chart-skeleton';
+
 interface RecurringMovementsCardProps {
   dateRange: IDateRange;
   onRecurrencePress?: (movement: Movement) => void;
@@ -55,7 +57,8 @@ const RecurringMovementsCard: React.FC<RecurringMovementsCardProps> = ({
   onRecurrencePress,
   onEditPress,
 }) => {
-  const { recurringMovements, categories, pendingRecurrences, movements } = useDataContext();
+  const { recurringMovements, categories, pendingRecurrences, movements, isLoading } =
+    useDataContext();
   const { orientation } = usePlatformContext();
   const isLandscape = orientation === 'landscape';
   const { selectedSpreadsheetId } = useAuthContext();
@@ -364,11 +367,15 @@ const RecurringMovementsCard: React.FC<RecurringMovementsCardProps> = ({
         label={isWeb || isLandscape ? 'Recurring movements' : ''}
         style={isLandscape ? { flex: 1 } : undefined}
       >
-        <MovementEmptyState
-          icon="repeat"
-          title="No recurring movements"
-          description="Add a recurring movement to track it here"
-        />
+        {isLoading ? (
+          <ChartSkeleton variant="list" itemCount={3} />
+        ) : (
+          <MovementEmptyState
+            icon="repeat"
+            title="No recurring movements"
+            description="Add a recurring movement to track it here"
+          />
+        )}
       </Card>
     );
   }

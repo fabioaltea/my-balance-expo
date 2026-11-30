@@ -7,6 +7,7 @@ import Card from '@/src/components/core/card';
 import { usePlatformContext } from '@/src/state/PlatformProvider';
 import { useThemeColor } from '@/src/hooks/use-theme-color';
 import { useDataContext } from '@/src/state/DataProvider';
+import ChartSkeleton from '@/src/components/charts/chart-skeleton';
 import { useAuthContext } from '@/src/state/AuthProvider';
 import { formatDateForDisplay, compareDates } from '@/src/utils/dateUtils';
 import { router } from 'expo-router';
@@ -22,6 +23,7 @@ import {
 } from '@/src/helpers/TransactionsMutationHelpers';
 import ModalPanel from '@/src/components/ui/modal-panel';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import MovementEmptyState from './movement-empty-state';
 import { MovementSelectionIcon, MovementSelectionToolbar } from './movement-selection-controls';
 
 const isWeb = Platform.OS === 'web';
@@ -38,7 +40,7 @@ interface UnconfirmedMovementsCardProps {
 }
 
 const UnconfirmedMovementsCard: React.FC<UnconfirmedMovementsCardProps> = ({ onMovementPress }) => {
-  const { unconfirmedMovements, categories } = useDataContext();
+  const { unconfirmedMovements, categories, isLoading } = useDataContext();
   const { selectedSpreadsheetId } = useAuthContext();
   const { orientation } = usePlatformContext();
   const isLandscape = orientation === 'landscape';
@@ -190,17 +192,15 @@ const UnconfirmedMovementsCard: React.FC<UnconfirmedMovementsCardProps> = ({ onM
         label={isWeb || isLandscape ? 'Unconfirmed movements' : ''}
         style={isLandscape ? { flex: 1 } : undefined}
       >
-        <View style={styles.emptyState}>
-          <IconSymbol name="check-circle" size={isWeb ? 32 : 40} color="#999" />
-          <View style={styles.emptyState}>
-            <ThemedText style={[styles.emptyTitle, { color: '#999' }]}>
-              You&apos;re all set!
-            </ThemedText>
-            <ThemedText style={[styles.emptyText, { color: subtextColor }]}>
-              No unconfirmed movements to review
-            </ThemedText>
-          </View>
-        </View>
+        {isLoading ? (
+          <ChartSkeleton variant="list" itemCount={3} />
+        ) : (
+          <MovementEmptyState
+            icon="check-circle"
+            title="You're all set!"
+            description="No unconfirmed movements to review"
+          />
+        )}
       </Card>
     );
   }
@@ -420,20 +420,6 @@ const styles = StyleSheet.create({
   movementAmount: {
     fontSize: isWeb ? 14 : 15,
     fontWeight: '700',
-  },
-  emptyState: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: isWeb ? 6 : 8,
-  },
-  emptyTitle: {
-    fontSize: isWeb ? 15 : 16,
-    fontWeight: '600',
-    marginTop: 8,
-  },
-  emptyText: {
-    fontSize: isWeb ? 12 : 13,
-    textAlign: 'center',
   },
   sheetHeader: {
     flexDirection: 'row',

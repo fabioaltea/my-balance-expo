@@ -1,7 +1,8 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '@/src/components/core/interactive';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { webPanelBackground } from '@/src/constants/theme';
 import { useThemeColor } from '@/src/hooks/use-theme-color';
 import type { IncomeExpenseData, MonthlyData, PeriodBreakdownData } from '@/src/types/charts';
 import { breakdownSeries, periodKey } from './chart-series';
@@ -23,6 +24,9 @@ interface ChartFocusPanelProps {
   breakdownData: PeriodBreakdownData[];
   breakdownType: 'income' | 'expense';
   breakdownGroupBy: 'category' | 'account';
+  onBreakdownTypeChange?: (type: 'income' | 'expense') => void;
+  onBreakdownGroupByChange?: (groupBy: 'category' | 'account') => void;
+  breakdownGroupByDisabled?: boolean;
   accountName: string;
 }
 
@@ -44,12 +48,18 @@ export default function ChartFocusPanel({
   breakdownData,
   breakdownType,
   breakdownGroupBy,
+  onBreakdownTypeChange,
+  onBreakdownGroupByChange,
+  breakdownGroupByDisabled = false,
   accountName,
 }: ChartFocusPanelProps) {
-  const background = useThemeColor({}, 'cardBackground');
+  const { height } = useWindowDimensions();
+  const plotHeight = Math.max(150, Math.min(380, height - 175));
+  const background = useThemeColor(webPanelBackground, 'cardBackground');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({ light: '#667A6D', dark: '#ABB9AF' }, 'tabIconDefault');
   const border = useThemeColor({ light: '#E0E9E2', dark: '#34423A' }, 'cardBorder');
+  const controlBackground = useThemeColor({ light: '#EEF2EF', dark: '#2A302D' }, 'menuBackground');
   const data =
     kind === 'balance' ? balanceData : kind === 'cashflow' ? incomeExpenseData : breakdownData;
   const selected = data.find((entry) => periodKey(entry, viewMode) === selectedKey) ?? data.at(-1);
@@ -101,21 +111,62 @@ export default function ChartFocusPanel({
             </Text>
             <Text style={[styles.title, { color: text }]}>{title}</Text>
           </View>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            style={[styles.close, { borderColor: border }]}
-          >
-            <MaterialIcons name="close" size={19} color={text} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            {kind === 'breakdown' && (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Change breakdown type"
+                  onPress={() =>
+                    onBreakdownTypeChange?.(breakdownType === 'expense' ? 'income' : 'expense')
+                  }
+                  style={[styles.pill, { backgroundColor: controlBackground, borderColor: border }]}
+                >
+                  <Text style={[styles.pillText, { color: text }]}>
+                    {breakdownType === 'expense' ? 'Expenses' : 'Income'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    breakdownGroupByDisabled
+                      ? 'Grouped by category when an account is selected'
+                      : 'Change grouping'
+                  }
+                  disabled={breakdownGroupByDisabled}
+                  onPress={() =>
+                    onBreakdownGroupByChange?.(
+                      breakdownGroupBy === 'category' ? 'account' : 'category',
+                    )
+                  }
+                  style={[
+                    styles.pill,
+                    { backgroundColor: controlBackground, borderColor: border },
+                    breakdownGroupByDisabled && styles.pillDisabled,
+                  ]}
+                >
+                  <Text style={[styles.pillText, { color: text }]}>
+                    {breakdownGroupBy === 'category' ? 'Categories' : 'Accounts'}
+                  </Text>
+                </Pressable>
+              </>
+            )}
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={[styles.close, { borderColor: border }]}
+            >
+              <MaterialIcons name="close" size={19} color={text} />
+            </Pressable>
+          </View>
         </View>
         <View style={styles.content}>
           <View style={styles.chart}>
             {kind === 'balance' && (
               <StackedBarChart
                 data={balanceData}
-                height={345}
+                height={plotHeight}
                 viewMode={viewMode}
                 selectedKey={selectedKey}
                 onHoverKeyChange={onHoverKeyChange}
@@ -125,7 +176,7 @@ export default function ChartFocusPanel({
             {kind === 'cashflow' && (
               <IncomeExpenseChart
                 data={incomeExpenseData}
-                height={345}
+                height={plotHeight}
                 viewMode={viewMode}
                 selectedKey={selectedKey}
                 onHoverKeyChange={onHoverKeyChange}
@@ -135,7 +186,7 @@ export default function ChartFocusPanel({
             {kind === 'breakdown' && (
               <BreakdownStackedChart
                 data={breakdownData}
-                height={345}
+                height={plotHeight}
                 viewMode={viewMode}
                 showLegend
                 groupBy={breakdownGroupBy}
@@ -238,10 +289,11 @@ const styles = StyleSheet.create({
   },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(12, 22, 16, 0.58)' },
   panel: {
-    width: '100%',
-    maxWidth: 1100,
-    maxHeight: '90%',
-    minHeight: 460,
+    width: '94%',
+    maxWidth: 1000,
+    height: 520,
+    maxHeight: '100%',
+    flexShrink: 0,
     borderWidth: 1,
     borderRadius: 26,
     padding: 26,
@@ -255,6 +307,16 @@ const styles = StyleSheet.create({
   },
   eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.3, marginBottom: 6 },
   title: { fontSize: 25, fontWeight: '700', letterSpacing: -0.6 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pill: {
+    minHeight: 34,
+    paddingHorizontal: 14,
+    borderRadius: 11,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  pillText: { fontSize: 12, fontWeight: '600' },
+  pillDisabled: { opacity: 0.5 },
   close: {
     width: 34,
     height: 34,
@@ -263,7 +325,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  content: { flexDirection: 'row', flex: 1, gap: 22, minHeight: 340 },
+  content: { flexDirection: 'row', flex: 1, gap: 22, minHeight: 0 },
   chart: { flex: 1, minWidth: 0 },
   details: { width: 240, borderLeftWidth: 1, paddingLeft: 20 },
   detailTitle: { fontSize: 18, fontWeight: '700', marginBottom: 4 },

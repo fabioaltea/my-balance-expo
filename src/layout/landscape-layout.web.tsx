@@ -1,20 +1,10 @@
 import React, { useMemo, useState, useCallback, useEffect } from 'react';
-import { Alert, View, StyleSheet, Text as RNText } from 'react-native';
+import { View, StyleSheet, Text as RNText } from 'react-native';
 import { Pressable } from '@/src/components/core/interactive';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useThemeColor } from '@/src/hooks/use-theme-color';
 import { useDataContext, useAuthContext } from '@/src/state';
 import type { Account } from '@/src/state';
-import * as DocumentPicker from 'expo-document-picker';
-import * as Crypto from 'expo-crypto';
-import { OCRHelper } from '@/src/helpers/OCRHelper.web';
-import { useSpreadsheetMutation } from '@/src/hooks/useSpreadsheetMutation';
-import { TransactionsApiHelper } from '@/src/helpers/TransactionsApiHelper';
-import {
-  TransactionsMutationHelpers,
-  type CreateMovementData,
-  type OptimisticSnapshot,
-} from '@/src/helpers/TransactionsMutationHelpers';
 
 // Layout components
 import { LayoutContainer } from '@/src/components/layout/layout-container';
@@ -32,14 +22,13 @@ import RecurringMovementsCard from '@/src/components/cards/movements/recurring-m
 import UnconfirmedMovementsCard from '@/src/components/cards/movements/unconfirmed-movements-card';
 
 // Chart components
-import {
-  BreakdownStackedChart,
-  IncomeExpenseChart,
-  StackedBarChart,
-} from '@/src/components/charts';
+import { BreakdownStackedChart } from '@/src/components/charts';
+import ChartSkeleton from '@/src/components/charts/chart-skeleton';
 import ChartFocusPanel from '@/src/components/charts/chart-focus-panel.web';
+import { ForecastChart, ForecastFocusPanel } from '@/src/components/charts/forecast-chart';
 import Card from '@/src/components/core/card';
 import { ChartDataHelper } from '@/src/helpers/ChartDataHelper';
+import { buildCashFlowForecast } from '@/src/helpers/CashFlowForecast';
 import { EXCLUDED_CATEGORIES } from '@/src/constants/categories';
 import type { MonthlyData, IncomeExpenseData, PeriodBreakdownData } from '@/src/types/charts';
 
@@ -53,6 +42,8 @@ import SummaryCard from '@/src/components/cards/summary-card.web';
 import { buildCashFlowSeries } from '@/src/components/cards/cash-flow-series';
 import ManageView from '@/src/views/manage-view.web';
 import MapView from '@/src/views/map-view.web';
+import { useStatementImport } from '@/src/hooks/use-statement-import';
+import ContextMenu, { type IContextMenuOption } from '@/src/components/ui/context-menu';
 
 type ToastStatus = 'loading' | 'success' | 'error';
 
@@ -75,19 +66,12 @@ export function LandscapeLayout() {
   const backgroundColor = useThemeColor({ light: '#F2F5F3', dark: '#171A18' }, 'background');
 
   // Get data from centralized context
-  const { accounts, movements, transactions, calculateForecast, isLoading, reloadData } =
+  const { accounts, movements, transactions, recurringMovements, isLoading, error, reloadData } =
     useDataContext();
 
   const { user, logout } = useAuthContext();
   const [showManage, setShowManage] = useState(false);
   const [showMap, setShowMap] = useState(false);
-  const addMovement = useSpreadsheetMutation<CreateMovementData, OptimisticSnapshot>({
-    mutationFn: (spreadsheetId, data) =>
-      TransactionsApiHelper.createTransaction(spreadsheetId, data),
-    onMutate: (qc, data) => TransactionsMutationHelpers.optimisticAddMovement(qc, data),
-    onError: (qc, ctx) => TransactionsMutationHelpers.rollback(qc, ctx),
-    onSuccess: (qc) => TransactionsMutationHelpers.invalidateMovementCaches(qc),
-  });
 
   const availableAccounts = useMemo(() => {
     const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
@@ -155,6 +139,26 @@ export function LandscapeLayout() {
     const [day, month, year] = dateRange.endDate.split('-').map(Number);
     return new Date(year, month - 1, day);
   }, [dateRange.endDate]);
+
+  const buildForecast = useCallback(
+    (monthlyWindow?: number) =>
+      buildCashFlowForecast({
+        movements,
+        recurringMovements,
+        account: selectedAccount,
+        startDate: dateRange.startDate,
+        endDate: dateRange.endDate,
+        monthlyWindow,
+      }),
+    [movements, recurringMovements, selectedAccount, dateRange.startDate, dateRange.endDate],
+  );
+  const forecast = useMemo(() => buildForecast(), [buildForecast]);
+  const showMonthlyFocus =
+    chartViewMode === 'months' && (expandedChart === 'balance' || expandedChart === 'cashflow');
+  const focusedForecast = useMemo(
+    () => (showMonthlyFocus ? buildForecast(12) : forecast),
+    [buildForecast, forecast, showMonthlyFocus],
+  );
 
   useEffect(() => {
     setHoveredChartPeriod(null);
@@ -382,6 +386,12 @@ export function LandscapeLayout() {
       ),
     [chartViewMode, incomeExpenseMonthly, incomeExpenseYearly, inSelectedWindow],
   );
+  const forecastProps = {
+    forecast,
+    isLoading,
+    error,
+    balanceHistory: balanceHistoryData,
+  };
   const breakdownData = useMemo(
     () =>
       (chartViewMode === 'months' ? breakdownMonthly : breakdownYearly).filter(inSelectedWindow),
@@ -397,8 +407,12 @@ export function LandscapeLayout() {
   );
   const accentColor = useThemeColor({ light: '#244437', dark: '#D6E8DE' }, 'tint');
 
-  const handleAddPress = () => {
-    openDrawer('add');
+  const addMenuOptions: IContextMenuOption[] = [
+    { label: 'Importa estratto conto', icon: 'document-attach-outline' },
+  ];
+
+  const handleAddMenuSelect = (option: string) => {
+    if (option === 'Importa estratto conto') void handleImportPress();
   };
 
   const handleReloadPress = async () => {
@@ -411,70 +425,7 @@ export function LandscapeLayout() {
     }
   };
 
-  const handleImportPress = useCallback(async () => {
-    console.log('Import statement pressed');
-    const result = await DocumentPicker.getDocumentAsync({
-      type: ['image/*', 'application/pdf'],
-      copyToCacheDirectory: true,
-    });
-    if (result.canceled || result.assets.length === 0) return;
-    console.log('Selected document:', result.assets[0]);
-    const asset = result.assets[0];
-    const isPdf = asset.mimeType === 'application/pdf' || asset.uri.toLowerCase().endsWith('.pdf');
-
-    handleToast('loading', 'Analisi documento...');
-
-    try {
-      const statementData = isPdf
-        ? await OCRHelper.extractStatementDataFromPDF(asset.uri)
-        : await OCRHelper.extractStatementData(asset.uri);
-
-      if (statementData.transactions.length === 0) {
-        setToastVisible(false);
-        Alert.alert('Nessuna transazione', 'Non sono state trovate transazioni nel documento.');
-        return;
-      }
-
-      // Resolve account name
-      let accountName = '';
-      if (statementData.accountName) {
-        const match = accounts.find((a) =>
-          statementData.accountName!.toLowerCase().includes(a.name.toLowerCase()),
-        );
-        if (match) accountName = match.name;
-      }
-
-      // Save each transaction as unconfirmed
-      let saved = 0;
-      for (const tx of statementData.transactions) {
-        try {
-          const movementId = Crypto.randomUUID();
-          await addMovement.mutateAsync({
-            movementId,
-            description: tx.description,
-            category: '',
-            date: tx.date,
-            status: 'unconfirmed',
-            transactions: [
-              {
-                amount: (tx.type === 'income' ? '' : '-') + String(tx.amount).replace('.', ','),
-                account: accountName,
-                type: tx.type === 'income' ? 'in' : 'out',
-              },
-            ],
-          });
-          saved++;
-        } catch (error) {
-          console.error('Error saving statement transaction:', error);
-        }
-      }
-
-      handleToast('success', `${saved} transazioni importate`);
-    } catch (error) {
-      console.error('Statement import error:', error);
-      handleToast('error', 'Impossibile analizzare il documento');
-    }
-  }, [accounts, addMovement, handleToast]);
+  const { openStatementImport: handleImportPress, statementImportModal } = useStatementImport();
 
   // Helper to check if a date is within the range
   const isDateInRange = (dateStr: string, start: string, end: string): boolean => {
@@ -548,11 +499,6 @@ export function LandscapeLayout() {
     return availableAccounts.find((a) => a.name === selectedAccount);
   }, [availableAccounts, selectedAccount]);
 
-  // Calculate forecast for selected date range
-  const forecast = useMemo(() => {
-    return calculateForecast(dateRange.startDate, dateRange.endDate);
-  }, [calculateForecast, dateRange]);
-
   if (showMap) {
     return (
       <View style={[styles.container, { backgroundColor }]}>
@@ -610,6 +556,13 @@ export function LandscapeLayout() {
             [data-landscape-dashboard] [data-dashboard-card]:focus-within {
               border-color: rgba(47, 79, 63, 0.38) !important;
               box-shadow: 0 0 0 3px rgba(47, 79, 63, 0.10), 0 12px 30px rgba(17, 31, 24, 0.07) !important;
+            }
+            [data-split-add] .mybalance-menu-trigger {
+              border-radius: 0;
+            }
+            [data-split-add] .mybalance-menu-trigger[aria-expanded="true"] {
+              background: transparent;
+              opacity: 0.78;
             }
             [data-movement-row] {
               transition: background-color 180ms ease, box-shadow 180ms ease, transform 150ms ease;
@@ -694,24 +647,39 @@ export function LandscapeLayout() {
             >
               <MaterialIcons name="refresh" size={19} color={mutedTextColor} />
             </Pressable>
-            <Pressable
-              hoverFeedback={false}
-              accessibilityRole="button"
-              accessibilityLabel="Add movement"
-              onPress={handleAddPress}
-              style={({ pressed, hovered }) => [
-                styles.iconButton,
-                styles.primaryIconButton,
+            <View
+              // @ts-ignore: web-only prop
+              dataSet={{ splitAdd: '' }}
+              style={[
+                styles.splitButton,
                 { backgroundColor: accentColor, borderColor: accentColor },
-                hovered && styles.iconButtonHovered,
-                pressed && styles.iconButtonPressed,
               ]}
             >
-              <MaterialIcons name="add" size={20} color={backgroundColor} />
-            </Pressable>
+              <Pressable
+                hoverFeedback={false}
+                accessibilityRole="button"
+                accessibilityLabel="Add movement"
+                onPress={() => openDrawer('add')}
+                style={({ pressed, hovered }) => [
+                  styles.splitMain,
+                  hovered && styles.iconButtonHovered,
+                  pressed && styles.iconButtonPressed,
+                ]}
+              >
+                <MaterialIcons name="add" size={20} color={backgroundColor} />
+              </Pressable>
+              <View style={[styles.splitDivider, { backgroundColor }]} />
+              <ContextMenu options={addMenuOptions} onSelectOption={handleAddMenuSelect}>
+                <View accessibilityLabel="More add options" style={styles.splitMenu}>
+                  <MaterialIcons name="keyboard-arrow-down" size={18} color={backgroundColor} />
+                </View>
+              </ContextMenu>
+            </View>
           </>
         }
       />
+
+      {statementImportModal}
 
       {/* Main dashboard grid */}
       <LayoutContainer padding={16} gap={16}>
@@ -733,30 +701,17 @@ export function LandscapeLayout() {
           <LayoutColumn flex={1.08}>
             <Card color={textColor} style={{ flex: 1 }} compact>
               <View style={styles.chartHeader}>
-                <RNText style={[styles.chartTitle, { color: mutedTextColor }]}>
-                  Balance history
-                </RNText>
+                <RNText style={[styles.chartTitle, { color: mutedTextColor }]}>Balance</RNText>
                 <Pressable
                   onPress={() => setExpandedChart('balance')}
                   accessibilityRole="button"
-                  accessibilityLabel="Expand balance history"
+                  accessibilityLabel="Expand balance"
                   style={styles.expandButton}
                 >
                   <MaterialIcons name="open-in-full" size={15} color={mutedTextColor} />
                 </Pressable>
               </View>
-              <StackedBarChart
-                data={balanceHistoryData}
-                showLabels={true}
-                showYAxis={true}
-                showLegend={false}
-                showTotal={false}
-                viewMode={chartViewMode}
-                scrollable
-                selectedKey={selectedChartPeriod}
-                onHoverKeyChange={setHoveredChartPeriod}
-                onSelectKey={setPinnedChartPeriod}
-              />
+              <ForecastChart kind="balance" {...forecastProps} />
             </Card>
           </LayoutColumn>
 
@@ -776,16 +731,7 @@ export function LandscapeLayout() {
                   <MaterialIcons name="open-in-full" size={15} color={mutedTextColor} />
                 </Pressable>
               </View>
-              <IncomeExpenseChart
-                data={incomeExpenseData}
-                showLabels={true}
-                showYAxis={true}
-                viewMode={chartViewMode}
-                scrollable
-                selectedKey={selectedChartPeriod}
-                onHoverKeyChange={setHoveredChartPeriod}
-                onSelectKey={setPinnedChartPeriod}
-              />
+              <ForecastChart kind="cashflow" {...forecastProps} showLegend={false} />
             </Card>
           </LayoutColumn>
 
@@ -837,22 +783,26 @@ export function LandscapeLayout() {
                   </Pressable>
                 </View>
               </View>
-              <BreakdownStackedChart
-                data={breakdownData}
-                groupBy={breakdownGroupBy}
-                showLabels={true}
-                showYAxis={true}
-                viewMode={chartViewMode}
-                scrollable
-                selectedKey={selectedChartPeriod}
-                onHoverKeyChange={setHoveredChartPeriod}
-                onSelectKey={setPinnedChartPeriod}
-              />
+              {isLoading ? (
+                <ChartSkeleton variant="bars" />
+              ) : (
+                <BreakdownStackedChart
+                  data={breakdownData}
+                  groupBy={breakdownGroupBy}
+                  showLabels={true}
+                  showYAxis={true}
+                  viewMode={chartViewMode}
+                  scrollable
+                  selectedKey={selectedChartPeriod}
+                  onHoverKeyChange={setHoveredChartPeriod}
+                  onSelectKey={setPinnedChartPeriod}
+                />
+              )}
             </Card>
           </LayoutColumn>
         </LayoutRow>
 
-        {/* Row 2: Movements, Recurrent, and Unconfirmed side by side */}
+        {/* Movements, Recurrent, and Unconfirmed side by side */}
         <LayoutRow flex={1} gap={16}>
           <LayoutColumn flex={1.2}>
             <MovementsCard
@@ -904,22 +854,34 @@ export function LandscapeLayout() {
         {drawerContent?.type === 'settings' && <SettingsView user={user} logout={logout} />}
       </SideDrawer>
 
-      {expandedChart && (
-        <ChartFocusPanel
-          kind={expandedChart}
-          viewMode={chartViewMode}
-          selectedKey={selectedChartPeriod}
-          onHoverKeyChange={setHoveredChartPeriod}
-          onSelectKey={setPinnedChartPeriod}
-          onClose={() => setExpandedChart(null)}
-          balanceData={balanceHistoryData}
-          incomeExpenseData={incomeExpenseData}
-          breakdownData={breakdownData}
-          breakdownType={breakdownType}
-          breakdownGroupBy={breakdownGroupBy}
-          accountName={selectedAccount}
-        />
-      )}
+      {expandedChart &&
+        (expandedChart !== 'breakdown' ? (
+          <ForecastFocusPanel
+            kind={expandedChart}
+            account={selectedAccount}
+            onClose={() => setExpandedChart(null)}
+            {...forecastProps}
+            forecast={focusedForecast}
+          />
+        ) : (
+          <ChartFocusPanel
+            kind={expandedChart}
+            viewMode={chartViewMode}
+            selectedKey={selectedChartPeriod}
+            onHoverKeyChange={setHoveredChartPeriod}
+            onSelectKey={setPinnedChartPeriod}
+            onClose={() => setExpandedChart(null)}
+            balanceData={balanceHistoryData}
+            incomeExpenseData={incomeExpenseData}
+            breakdownData={breakdownData}
+            breakdownType={breakdownType}
+            breakdownGroupBy={breakdownGroupBy}
+            onBreakdownTypeChange={setBreakdownType}
+            onBreakdownGroupByChange={setBreakdownGroupBy}
+            breakdownGroupByDisabled={selectedAccount !== 'All'}
+            accountName={selectedAccount}
+          />
+        ))}
 
       {/* Toast notification */}
       <Toast
@@ -946,8 +908,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryIconButton: {
+  splitButton: {
+    height: 36,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    overflow: 'hidden',
     boxShadow: '0 4px 12px rgba(36, 68, 55, 0.18)',
+  },
+  splitMain: {
+    width: 36,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  splitDivider: { width: 1, height: 16, opacity: 0.3 },
+  splitMenu: {
+    width: 28,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   iconButtonHovered: {
     opacity: 0.88,

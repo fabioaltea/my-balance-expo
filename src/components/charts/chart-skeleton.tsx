@@ -18,7 +18,7 @@ import { View, StyleSheet } from 'react-native';
 import Skeleton from '@/src/components/ui/skeleton';
 import { useThemeColor } from '@/src/hooks/use-theme-color';
 
-type SkeletonVariant = 'summary' | 'forecast' | 'bars' | 'list';
+type SkeletonVariant = 'summary' | 'forecast' | 'bars' | 'line' | 'list';
 
 interface ChartSkeletonProps {
   variant: SkeletonVariant;
@@ -29,7 +29,7 @@ interface ChartSkeletonProps {
 
 const ChartSkeleton: React.FC<ChartSkeletonProps> = ({
   variant,
-  height = 200,
+  height = variant === 'line' || variant === 'bars' ? undefined : 200,
   itemCount = 5,
   barCount = 6,
 }) => {
@@ -123,16 +123,16 @@ const ChartSkeleton: React.FC<ChartSkeletonProps> = ({
     );
   }
 
-  // Bars variant: vertical bar chart skeleton
-  if (variant === 'bars') {
-    const chartHeight = height - 30; // Leave space for labels
-    const bars = Array.from({ length: barCount }, (_, i) => ({
-      height: 30 + Math.random() * 50, // Random heights for visual interest
-    }));
-
+  if (variant === 'bars' || variant === 'line') {
+    const line = variant === 'line';
     return (
-      <View style={{ height }}>
-        <View style={[styles.barsContainer, { height: chartHeight }]}>
+      <View
+        accessibilityRole="progressbar"
+        accessibilityLabel="Preparing chart"
+        accessibilityState={{ busy: true }}
+        style={height ? { height } : styles.chartFill}
+      >
+        <View style={styles.barsContainer}>
           {/* Y-axis skeleton */}
           <View style={styles.yAxisSkeleton}>
             <Skeleton width={20} height={10} borderRadius={4} />
@@ -141,16 +141,36 @@ const ChartSkeleton: React.FC<ChartSkeletonProps> = ({
             <Skeleton width={12} height={10} borderRadius={4} />
           </View>
 
-          {/* Bars */}
-          <View style={styles.barsRow}>
-            {bars.map((bar, index) => (
-              <View key={index} style={styles.barColumn}>
-                <Skeleton width={24} height={bar.height} borderRadius={4} />
-                <Skeleton width={20} height={10} borderRadius={4} style={{ marginTop: 4 }} />
-              </View>
-            ))}
-          </View>
+          {line ? (
+            <View style={styles.gridLines}>
+              {[0, 1, 2, 3].map((row) => (
+                <Skeleton key={row} height={2} />
+              ))}
+            </View>
+          ) : (
+            <View style={styles.barsRow}>
+              {Array.from({ length: barCount }, (_, index) => (
+                <View
+                  key={index}
+                  style={[styles.barColumn, { height: `${36 + ((index * 19) % 48)}%` }]}
+                >
+                  <Skeleton width="70%" height={1} style={styles.barFill} borderRadius={4} />
+                </View>
+              ))}
+            </View>
+          )}
         </View>
+        <View style={styles.axisLabels}>
+          {Array.from({ length: barCount }, (_, index) => (
+            <Skeleton key={index} width={16} height={8} />
+          ))}
+        </View>
+        {line && (
+          <View style={[styles.chartFooter, { borderColor }]}>
+            <Skeleton width="34%" height={11} />
+            <Skeleton width="24%" height={18} />
+          </View>
+        )}
       </View>
     );
   }
@@ -219,7 +239,23 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   barsContainer: {
+    flex: 1,
     flexDirection: 'row',
+  },
+  chartFill: { flex: 1, minHeight: 110 },
+  gridLines: { flex: 1, justifyContent: 'space-between', paddingVertical: 12, paddingLeft: 6 },
+  axisLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingLeft: 24,
+    paddingVertical: 6,
+  },
+  chartFooter: {
+    height: 42,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   yAxisSkeleton: {
     width: 24,
@@ -236,8 +272,10 @@ const styles = StyleSheet.create({
     paddingBottom: 0,
   },
   barColumn: {
+    flex: 1,
     alignItems: 'center',
   },
+  barFill: { flex: 1 },
   listItem: {
     flexDirection: 'row',
     alignItems: 'center',

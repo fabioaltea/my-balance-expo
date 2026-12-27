@@ -316,7 +316,7 @@ const styles = StyleSheet.create({
     flex: 1,
     marginTop: 10,
     marginBottom: MAP_BOTTOM_INSET,
-    borderRadius: 16,
+    borderRadius: 8,
     overflow: 'hidden',
   },
 });

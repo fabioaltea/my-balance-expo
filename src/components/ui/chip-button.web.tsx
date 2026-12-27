@@ -14,6 +14,7 @@ export interface IChipButtonProps {
   onOptionSelect?: (option: string) => void;
   badge?: number;
   minWidth?: number;
+  width?: number;
 }
 
 const ChipButton: React.FC<IChipButtonProps> = ({
@@ -25,6 +26,7 @@ const ChipButton: React.FC<IChipButtonProps> = ({
   onOptionSelect,
   badge,
   minWidth,
+  width,
 }) => {
   const [selectedOption, setSelectedOption] = useState(defaultOption || options?.[0] || '');
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -52,6 +54,7 @@ const ChipButton: React.FC<IChipButtonProps> = ({
         styles.button,
         minWidth ? { minWidth } : null,
         {
+          width,
           backgroundColor: active ? activeColor : surfaceColor,
           borderColor: active ? activeColor : borderColor,
         },

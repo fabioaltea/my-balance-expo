@@ -6,7 +6,7 @@ import { Pressable } from '@/src/components/core/interactive';
 import { formatDateToDDMMYYYY } from '@/src/utils/dateUtils';
 import { useThemeColor } from '@/src/hooks/use-theme-color';
 import type { IDateRange } from '@/src/state';
-import ChipButton from './chip-button';
+import ChipButton from './chip-button.web';
 
 interface PeriodPickerProps {
   setDateRange: (range: IDateRange & { isTransitioning?: boolean }) => void;
@@ -165,6 +165,7 @@ const PeriodPicker: React.FC<PeriodPickerProps> = ({
       </View>
       <ChipButton
         text="Month"
+        width={112}
         active={mode === 'month'}
         onPress={() => setPeriodMode('month')}
         options={availableMonths}

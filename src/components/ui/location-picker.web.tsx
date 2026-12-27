@@ -26,7 +26,9 @@ interface ILocationPickerProps {
 
 const DEFAULT_CENTER = { lat: 39.2238, lng: 9.1217 };
 const COLLAPSED_HEIGHT = 44;
-const EXPANDED_HEIGHT = 250;
+// The form row already supplies 6 px below the map and 14 px on each side.
+const MAP_BOTTOM_INSET = 8;
+const EXPANDED_HEIGHT = 250 + MAP_BOTTOM_INSET;
 
 const LocationPicker: React.FC<ILocationPickerProps> = ({
   value,
@@ -313,6 +315,7 @@ const styles = StyleSheet.create({
   mapContainer: {
     flex: 1,
     marginTop: 10,
+    marginBottom: MAP_BOTTOM_INSET,
     borderRadius: 16,
     overflow: 'hidden',
   },

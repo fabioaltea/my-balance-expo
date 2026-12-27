@@ -1,6 +1,6 @@
 import { View, StyleSheet, ScrollView, Alert } from 'react-native';
 import { Pressable } from '@/src/components/core/interactive';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import * as Crypto from 'expo-crypto';
 import { ThemedText } from '@/src/components/core/themed-text';
 import { useThemeColor } from '@/src/hooks/use-theme-color';
@@ -21,14 +21,16 @@ import {
   type OptimisticSnapshot,
 } from '@/src/helpers/TransactionsMutationHelpers';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import LocationPicker, { ILocation } from '@/src/components/ui/location-picker';
-import { parseLocationValue, serializeLocationValue } from '@/src/utils/locationValue';
+import LocationPicker from '@/src/components/ui/location-picker';
+import { useMovementDiscovery } from '@/src/hooks/useMovementDiscovery';
+import AutofillHighlight from '@/src/components/ui/autofill-highlight';
+import { serializeLocationValue } from '@/src/utils/locationValue';
 import RecurrencePickerWeb from '@/src/components/ui/recurrence-picker.web';
 import ScreenView from '@/src/components/core/screen-view.web';
-import { MovementHelper } from '@/src/helpers/MovementHelper';
 import FormSelect from '@/src/components/ui/form-select.web';
 import DatePicker from '@/src/components/ui/date-picker.web';
 import ContextMenu from '@/src/components/ui/context-menu.web';
+import { useChromeMovementDiscovery } from '@/src/hooks/useChromeMovementDiscovery';
 
 export type ToastStatus = 'loading' | 'success' | 'error';
 
@@ -42,7 +44,12 @@ interface AddViewProps {
 const FORM_HORIZONTAL_INSET = 6;
 const TOTAL_BAR_BOTTOM_INSET = 10;
 
-const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onClose, onToast }) => {
+const MovementForm: React.FC<AddViewProps> = ({
+  editingMovementId,
+  recurrenceId,
+  onClose,
+  onToast,
+}) => {
   const router = useRouter();
 
   const closeView = () => {
@@ -94,37 +101,38 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
   const isSubmitting =
     addMovement.isPending || updateMovement.isPending || deleteMovement.isPending;
 
-  const [description, setDescription] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedDate, setSelectedDate] = useState(new Date());
+  const sourceMovement = editingMovementId ? editingMovement : recurringTemplate;
+  const [editedDescription, setDescription] = useState<string>();
+  const description = editedDescription ?? sourceMovement?.description ?? '';
+  const initialDate = editingMovement?.date;
+  const [editedDate, setSelectedDate] = useState<Date>();
+  const selectedDate = useMemo(
+    () => editedDate ?? parseDateFromDDMMYYYY(initialDate ?? '') ?? new Date(),
+    [editedDate, initialDate],
+  );
   const [transactions, setTransactions] = useState<ITransaction[]>([
     { id: 1, accountName: '', amount: 0, type: 'expense' },
   ]);
-  const [selectedLocation, setSelectedLocation] = useState<ILocation>({
-    address: '',
+  const chromeAI = useChromeMovementDiscovery();
+  const discovery = useMovementDiscovery({
+    sourceId: editingMovementId ?? recurrenceId ?? '',
+    source: sourceMovement,
+    editingMovementId,
+    description,
+    date: selectedDate,
+    movements,
+    categories,
+    suggest: chromeAI.suggest,
   });
+  const { category: selectedCategory, locationField } = discovery;
   const [isSaving, setIsSaving] = useState(false);
   const [isRecurrent, setIsRecurrent] = useState(false);
   const [totalBarHeight, setTotalBarHeight] = useState(0);
-  const hasManualCategorySelection = useRef(false);
   const [recurrenceSelection, setRecurrenceSelection] = useState<string>('new');
   const [recurrenceUnit, setRecurrenceUnit] = useState<string>('M');
   const [recurrenceFrequency, setRecurrenceFrequency] = useState<number>(1);
 
   const recurrencePattern = `P${recurrenceFrequency}${recurrenceUnit}`;
-
-  const handleDescriptionChange = (text: string) => {
-    setDescription(text);
-    if (!hasManualCategorySelection.current && !isEditing) {
-      const predicted = MovementHelper.predictCategory(text, movements, categories);
-      if (predicted) setSelectedCategory(predicted);
-    }
-  };
-
-  const handleCategoryChange = (value: string) => {
-    hasManualCategorySelection.current = true;
-    setSelectedCategory(value);
-  };
 
   const isEditing = !!editingMovementId;
   const isEditingRecurring =
@@ -135,26 +143,6 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
   // Pre-populate form when editing an existing movement
   useEffect(() => {
     if (!editingMovement) return;
-
-    setDescription(editingMovement.description);
-
-    if (editingMovement.status?.toLowerCase() === 'unconfirmed' && editingMovement.description) {
-      const predicted = MovementHelper.predictCategory(
-        editingMovement.description,
-        movements,
-        categories,
-      );
-      setSelectedCategory(predicted || editingMovement.category);
-    } else {
-      setSelectedCategory(editingMovement.category);
-    }
-
-    const parsedDate = parseDateFromDDMMYYYY(editingMovement.date);
-    if (parsedDate) {
-      setSelectedDate(parsedDate);
-    }
-
-    setSelectedLocation(parseLocationValue(editingMovement.location));
 
     const mappedTransactions: ITransaction[] = editingMovement.transactions.map((t, index) => ({
       id: index + 1,
@@ -186,10 +174,6 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
   // Pre-populate form when adding from recurring template
   useEffect(() => {
     if (!recurringTemplate || editingMovement) return;
-
-    setDescription(recurringTemplate.description);
-    setSelectedCategory(recurringTemplate.category);
-    setSelectedLocation(parseLocationValue(recurringTemplate.location));
 
     const mappedTransactions: ITransaction[] = recurringTemplate.transactions.map((t, index) => ({
       id: index + 1,
@@ -359,7 +343,7 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
       description: description.trim(),
       category: selectedCategory,
       date: formattedDate,
-      location: serializeLocationValue(selectedLocation),
+      location: serializeLocationValue(locationField.location),
       transactions: transactionsData,
     };
 
@@ -493,25 +477,27 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
           <InputGroup>
             <TextBox
               value={description}
-              onChange={handleDescriptionChange}
+              onChange={setDescription}
               label="Description"
               placeholder="Insert Description"
             />
 
             {/* Category */}
-            <View style={styles.fieldRow}>
-              <ThemedText type="default" style={styles.fieldLabel}>
-                Category
-              </ThemedText>
-              <FormSelect
-                accessibilityLabel="Category"
-                value={selectedCategory}
-                onChange={handleCategoryChange}
-                options={allCategories}
-                placeholder="Select category"
-                textAlign="right"
-              />
-            </View>
+            <AutofillHighlight value={discovery.categoryAutofill}>
+              <View style={styles.fieldRow}>
+                <ThemedText type="default" style={styles.fieldLabel}>
+                  Category
+                </ThemedText>
+                <FormSelect
+                  accessibilityLabel="Category"
+                  value={selectedCategory}
+                  onChange={discovery.onCategoryChange}
+                  options={allCategories}
+                  placeholder="Select category"
+                  textAlign="right"
+                />
+              </View>
+            </AutofillHighlight>
 
             {/* Date */}
             <View style={styles.fieldRow}>
@@ -525,6 +511,22 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
               />
             </View>
           </InputGroup>
+
+          {chromeAI.canEnable && (
+            <View style={styles.chromeAISetup}>
+              {chromeAI.progress === undefined ? (
+                <Pressable onPress={chromeAI.enable} accessibilityRole="button">
+                  <ThemedText style={styles.chromeAIAction}>
+                    {chromeAI.failed ? 'Retry enabling Chrome AI' : 'Enable Chrome AI'}
+                  </ThemedText>
+                </Pressable>
+              ) : (
+                <ThemedText accessibilityLiveRegion="polite">
+                  Preparing Chrome AI… {chromeAI.progress}%
+                </ThemedText>
+              )}
+            </View>
+          )}
 
           {/* Recurrence pattern, only when editing recurring */}
           {isEditingRecurring && (
@@ -611,9 +613,8 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
           {/* Location */}
           <InputGroup>
             <LocationPicker
-              value={selectedLocation.address}
-              location={selectedLocation}
-              onChange={setSelectedLocation}
+              {...locationField}
+              autofillValue={discovery.locationAutofill}
               label="Location"
               placeholder="Enter location"
               googleMapsApiKey={process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY}
@@ -656,9 +657,22 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
   );
 };
 
-export default AddView;
+export default function AddView(props: AddViewProps) {
+  const { selectedSpreadsheetId } = useAuthContext();
+  const key = JSON.stringify([selectedSpreadsheetId, props.editingMovementId, props.recurrenceId]);
+  return <MovementForm key={key} {...props} />;
+}
 
 const styles = StyleSheet.create({
+  chromeAISetup: {
+    alignItems: 'flex-start',
+    marginBottom: 16,
+    paddingHorizontal: 8,
+  },
+  chromeAIAction: {
+    fontSize: 13,
+    textDecorationLine: 'underline',
+  },
   container: {
     flex: 1,
   },

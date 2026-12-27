@@ -1,7 +1,14 @@
-export interface ParsedLocationValue {
+export interface LocationCoordinates {
+  latitude: number;
+  longitude: number;
+  placeId?: string;
+}
+
+export interface ILocation extends Partial<LocationCoordinates> {
   address: string;
-  latitude?: number;
-  longitude?: number;
+}
+
+export interface ParsedLocationValue extends ILocation {
   hasCoordinates: boolean;
 }
 
@@ -88,12 +95,9 @@ export function serializeLocationValue(location: {
   return address;
 }
 
-export function isLocationResolved(
-  location?: {
-    latitude?: number;
-    longitude?: number;
-  } | null,
-): boolean {
+export function isLocationResolved<T extends Partial<LocationCoordinates>>(
+  location?: T | null,
+): location is T & LocationCoordinates {
   return isFiniteNumber(location?.latitude) && isFiniteNumber(location?.longitude);
 }
 
@@ -107,5 +111,5 @@ export function getLocationCoordinatesKey(
     return null;
   }
 
-  return `${location.latitude!.toFixed(6)}|${location.longitude!.toFixed(6)}`;
+  return `${location.latitude.toFixed(6)}|${location.longitude.toFixed(6)}`;
 }

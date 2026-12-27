@@ -1,55 +1,32 @@
-import { ThemedText } from '@/src/components/core/themed-text';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, StyleSheet, Animated, TextInput } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useThemeColor } from '@/src/hooks/use-theme-color';
-import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { GoogleMap, MarkerF, useLoadScript } from '@react-google-maps/api';
-import { capitalizeLocationQuery, isLocationResolved } from '@/src/utils/locationValue';
+import { ThemedText } from '@/src/components/core/themed-text';
+import { useThemeColor } from '@/src/hooks/use-theme-color';
+import { isLocationResolved, LocationCoordinates } from '@/src/utils/locationValue';
+import { LocationPickerProps, useLocationSearch } from './location-picker-shared';
 
 const LIBRARIES: 'places'[] = ['places'];
-
-export interface ILocation {
-  address: string;
-  latitude?: number;
-  longitude?: number;
-  placeId?: string;
-}
-
-interface ILocationPickerProps {
-  value: string;
-  location?: ILocation | null;
-  onChange: (location: ILocation) => void;
-  label?: string;
-  placeholder?: string;
-  googleMapsApiKey?: string;
-}
-
-const DEFAULT_CENTER = { lat: 39.2238, lng: 9.1217 };
 const COLLAPSED_HEIGHT = 44;
 // The form row already supplies 6 px below the map and 14 px on each side.
 const MAP_BOTTOM_INSET = 8;
 const EXPANDED_HEIGHT = 250 + MAP_BOTTOM_INSET;
 
-const LocationPicker: React.FC<ILocationPickerProps> = ({
-  value,
+const LocationPicker: React.FC<LocationPickerProps> = ({
   location,
-  onChange,
+  hasEditedAddress,
+  onChangeText,
+  onResolve,
   label = 'Location',
   placeholder = 'Enter location...',
   googleMapsApiKey,
+  onFocus,
+  onBlur,
 }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
   const [isInputHovered, setIsInputHovered] = useState(false);
-  const [mapCenter, setMapCenter] = useState(DEFAULT_CENTER);
-  const [markerPos, setMarkerPos] = useState<{
-    lat: number;
-    lng: number;
-  } | null>(null);
-
-  const cardHeight = useRef(new Animated.Value(COLLAPSED_HEIGHT)).current;
-  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [cardHeight] = useState(() => new Animated.Value(COLLAPSED_HEIGHT));
   const placesServiceRef = useRef<google.maps.places.PlacesService | null>(null);
-  const hasUserEditedQuery = useRef(false);
 
   const textColor = useThemeColor({ light: '#000', dark: '#fff' }, 'text');
   const placeholderColor = useThemeColor({ light: '#77847D', dark: '#929C97' }, 'tabIconDefault');
@@ -69,168 +46,46 @@ const LocationPicker: React.FC<ILocationPickerProps> = ({
     }
   }, [isLoaded]);
 
-  const expandCard = useCallback(() => {
-    if (!isExpanded) {
-      setIsExpanded(true);
-      Animated.timing(cardHeight, {
-        toValue: EXPANDED_HEIGHT,
-        duration: 300,
-        useNativeDriver: false,
-      }).start();
-    }
-  }, [isExpanded, cardHeight]);
+  const searchPlaces = useCallback(async (query: string) => {
+    const service = placesServiceRef.current;
+    if (!service) return null;
 
-  const collapseCard = useCallback(() => {
-    if (isExpanded) {
-      setIsExpanded(false);
-      setMarkerPos(null);
-      Animated.timing(cardHeight, {
-        toValue: COLLAPSED_HEIGHT,
-        duration: 300,
-        useNativeDriver: false,
-      }).start();
-    }
-  }, [isExpanded, cardHeight]);
-
-  const showResolvedLocation = useCallback(
-    (nextLocation: ILocation) => {
-      if (!isLocationResolved(nextLocation)) {
-        return;
-      }
-
-      setMapCenter({
-        lat: nextLocation.latitude!,
-        lng: nextLocation.longitude!,
-      });
-      setMarkerPos({
-        lat: nextLocation.latitude!,
-        lng: nextLocation.longitude!,
-      });
-      expandCard();
-    },
-    [expandCard],
-  );
-
-  const searchAndShow = useCallback(
-    (query: string) => {
-      if (!placesServiceRef.current) return;
-
-      placesServiceRef.current.textSearch({ query, region: 'it' }, (results, status) => {
-        if (status === google.maps.places.PlacesServiceStatus.OK && results?.length) {
-          const first = results[0];
-          const lat = first.geometry?.location?.lat();
-          const lng = first.geometry?.location?.lng();
-          if (lat != null && lng != null) {
-            const resolvedLocation = {
-              address: capitalizeLocationQuery(query),
-              latitude: lat,
-              longitude: lng,
-              placeId: first.place_id,
-            };
-
-            showResolvedLocation(resolvedLocation);
-            onChange(resolvedLocation);
-          }
+    return new Promise<LocationCoordinates | null>((resolve) => {
+      service.textSearch({ query, region: 'it' }, (results, status) => {
+        const first = results?.[0];
+        const point = first?.geometry?.location;
+        if (status !== google.maps.places.PlacesServiceStatus.OK || !point) {
+          resolve(null);
+          return;
         }
+
+        resolve({
+          latitude: point.lat(),
+          longitude: point.lng(),
+          placeId: first.place_id,
+        });
       });
-    },
-    [onChange, showResolvedLocation],
+    });
+  }, []);
+
+  useLocationSearch(location, onResolve, searchPlaces, isLoaded, hasEditedAddress ? 600 : 0);
+
+  const markerPos = useMemo(
+    () =>
+      isLocationResolved(location) ? { lat: location.latitude, lng: location.longitude } : null,
+    [location],
   );
+  const isExpanded = isLoaded && markerPos !== null;
 
-  // Auto-expand map when mounting with a pre-existing location value (e.g. editing a movement)
-  const initialSearchDone = useRef(false);
   useEffect(() => {
-    if (location && isLocationResolved(location)) {
-      showResolvedLocation(location);
-      initialSearchDone.current = true;
-      return;
-    }
-
-    if (!value.trim()) {
-      collapseCard();
-      initialSearchDone.current = false;
-    }
-  }, [collapseCard, location, showResolvedLocation, value]);
-
-  // Initial auto-search when value is pre-populated (edit mode) and user hasn't typed yet
-  useEffect(() => {
-    if (
-      hasUserEditedQuery.current ||
-      initialSearchDone.current ||
-      !value ||
-      value.trim().length < 3 ||
-      isLocationResolved(location)
-    ) {
-      return;
-    }
-
-    initialSearchDone.current = true;
-    if (isLoaded && placesServiceRef.current) {
-      searchAndShow(value.trim());
-    }
-  }, [isLoaded, location, searchAndShow, value]);
-
-  // Debounced search triggered by user edits
-  useEffect(() => {
-    if (!hasUserEditedQuery.current || isLocationResolved(location)) {
-      return;
-    }
-
-    if (debounceTimer.current) clearTimeout(debounceTimer.current);
-
-    const trimmedValue = value.trim();
-
-    if (!trimmedValue) {
-      collapseCard();
-      return;
-    }
-
-    if (trimmedValue.length < 3) return;
-
-    debounceTimer.current = setTimeout(() => {
-      if (isLoaded && placesServiceRef.current) {
-        searchAndShow(trimmedValue);
-      }
-    }, 600);
-
-    return () => {
-      if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    };
-  }, [collapseCard, isLoaded, location, searchAndShow, value]);
-
-  const handleTextChange = (text: string) => {
-    hasUserEditedQuery.current = true;
-    onChange({ address: text });
-
-    if (debounceTimer.current) clearTimeout(debounceTimer.current);
-
-    if (!text.trim()) {
-      setMarkerPos(null);
-      collapseCard();
-    }
-  };
-
-  if (!isLoaded) {
-    return (
-      <View style={styles.cardContent}>
-        <View style={styles.inputRow}>
-          <ThemedText type="default" style={styles.label}>
-            {label}
-          </ThemedText>
-          <TextInput
-            style={[styles.textInput, { color: textColor }]}
-            value={value}
-            placeholder={placeholder}
-            placeholderTextColor={placeholderColor}
-            editable={false}
-          />
-          <View style={styles.inputIcon} pointerEvents="none" aria-hidden>
-            <MaterialIcons name="place" size={12} color={placeholderColor} />
-          </View>
-        </View>
-      </View>
-    );
-  }
+    const animation = Animated.timing(cardHeight, {
+      toValue: isExpanded ? EXPANDED_HEIGHT : COLLAPSED_HEIGHT,
+      duration: 300,
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [cardHeight, isExpanded]);
 
   return (
     <Animated.View style={[styles.cardContent, { height: cardHeight }]}>
@@ -245,8 +100,10 @@ const LocationPicker: React.FC<ILocationPickerProps> = ({
           ]}
           onPointerEnter={() => setIsInputHovered(true)}
           onPointerLeave={() => setIsInputHovered(false)}
-          value={value}
-          onChangeText={handleTextChange}
+          value={location.address}
+          onChangeText={onChangeText}
+          onFocus={onFocus}
+          onBlur={onBlur}
           placeholder={placeholder}
           placeholderTextColor={placeholderColor}
         />
@@ -255,11 +112,11 @@ const LocationPicker: React.FC<ILocationPickerProps> = ({
         </View>
       </View>
 
-      {isExpanded && markerPos && (
+      {isLoaded && markerPos && (
         <View style={styles.mapContainer}>
           <GoogleMap
             mapContainerStyle={{ width: '100%', height: '100%' }}
-            center={mapCenter}
+            center={markerPos}
             zoom={15}
             options={{ disableDefaultUI: true, zoomControl: true }}
           >

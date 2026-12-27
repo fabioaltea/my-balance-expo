@@ -21,8 +21,9 @@ import {
   type OptimisticSnapshot,
 } from '@/src/helpers/TransactionsMutationHelpers';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import LocationPicker, { ILocation } from '@/src/components/ui/location-picker';
-import { parseLocationValue, serializeLocationValue } from '@/src/utils/locationValue';
+import LocationPicker from '@/src/components/ui/location-picker';
+import { useMovementLocation } from '@/src/hooks/useMovementLocation';
+import { serializeLocationValue } from '@/src/utils/locationValue';
 import RecurrencePickerWeb from '@/src/components/ui/recurrence-picker.web';
 import ScreenView from '@/src/components/core/screen-view.web';
 import { MovementHelper } from '@/src/helpers/MovementHelper';
@@ -100,9 +101,11 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
   const [transactions, setTransactions] = useState<ITransaction[]>([
     { id: 1, accountName: '', amount: 0, type: 'expense' },
   ]);
-  const [selectedLocation, setSelectedLocation] = useState<ILocation>({
-    address: '',
-  });
+  const locationSourceId = editingMovementId
+    ? `movement:${editingMovementId}`
+    : `recurrence:${recurrenceId ?? ''}`;
+  const initialLocation = editingMovement ? editingMovement.location : recurringTemplate?.location;
+  const locationField = useMovementLocation(locationSourceId, initialLocation);
   const [isSaving, setIsSaving] = useState(false);
   const [isRecurrent, setIsRecurrent] = useState(false);
   const [totalBarHeight, setTotalBarHeight] = useState(0);
@@ -154,8 +157,6 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
       setSelectedDate(parsedDate);
     }
 
-    setSelectedLocation(parseLocationValue(editingMovement.location));
-
     const mappedTransactions: ITransaction[] = editingMovement.transactions.map((t, index) => ({
       id: index + 1,
       accountName: t.account,
@@ -189,7 +190,6 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
 
     setDescription(recurringTemplate.description);
     setSelectedCategory(recurringTemplate.category);
-    setSelectedLocation(parseLocationValue(recurringTemplate.location));
 
     const mappedTransactions: ITransaction[] = recurringTemplate.transactions.map((t, index) => ({
       id: index + 1,
@@ -359,7 +359,7 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
       description: description.trim(),
       category: selectedCategory,
       date: formattedDate,
-      location: serializeLocationValue(selectedLocation),
+      location: serializeLocationValue(locationField.location),
       transactions: transactionsData,
     };
 
@@ -611,9 +611,7 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
           {/* Location */}
           <InputGroup>
             <LocationPicker
-              value={selectedLocation.address}
-              location={selectedLocation}
-              onChange={setSelectedLocation}
+              {...locationField}
               label="Location"
               placeholder="Enter location"
               googleMapsApiKey={process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY}

@@ -23,7 +23,8 @@ import { useAuthContext, useDataContext } from '@/src/state';
 import { formatDateToDDMMYYYY, parseDateFromDDMMYYYY } from '@/src/utils/dateUtils';
 import { useRouter } from 'expo-router';
 import IconSymbol from '@/src/components/ui/icon-symbol';
-import LocationPicker, { ILocation } from '@/src/components/ui/location-picker';
+import LocationPicker from '@/src/components/ui/location-picker';
+import { useMovementLocation } from '@/src/hooks/useMovementLocation';
 import { useSpreadsheetMutation } from '@/src/hooks/useSpreadsheetMutation';
 import { TransactionsApiHelper } from '@/src/helpers/TransactionsApiHelper';
 import {
@@ -35,7 +36,7 @@ import {
 } from '@/src/helpers/TransactionsMutationHelpers';
 import type { Movement } from '@/src/state';
 import { MovementHelper } from '@/src/helpers/MovementHelper';
-import { parseLocationValue, serializeLocationValue } from '@/src/utils/locationValue';
+import { serializeLocationValue } from '@/src/utils/locationValue';
 import TextBox from '@/src/components/ui/text-box';
 import ListPicker from '@/src/components/ui/list-picker.native';
 import DatePicker from '@/src/components/ui/date-picker.native';
@@ -116,9 +117,15 @@ const AddView: React.FC<AddViewProps> = ({
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [transactions, setTransactions] = useState<ITransaction[]>([]);
-  const [selectedLocation, setSelectedLocation] = useState<ILocation>({
-    address: '',
-  });
+  const locationSourceId = editingMovementId
+    ? `movement:${editingMovementId}`
+    : `recurrence:${recurrenceId ?? ''}`;
+  const initialLocation = editingMovement
+    ? editingMovement.location
+    : recurringTemplate
+      ? recurringTemplate.location
+      : initialMovement?.location;
+  const locationField = useMovementLocation(locationSourceId, initialLocation);
   const [showTransactionPicker, setShowTransactionPicker] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<ITransaction | null>(null);
   const [showRecurrencyPicker, setShowRecurrencyPicker] = useState(false);
@@ -207,7 +214,6 @@ const AddView: React.FC<AddViewProps> = ({
       movementID: t.movementId,
     }));
     setTransactions(mappedTransactions);
-    setSelectedLocation(parseLocationValue(editingMovement.location));
 
     if (editingMovement.recurrencePattern) {
       const match = editingMovement.recurrencePattern.match(/^P(\d+)([DWMY])$/);
@@ -243,7 +249,6 @@ const AddView: React.FC<AddViewProps> = ({
       type: t.type,
     }));
     setTransactions(mappedTransactions);
-    setSelectedLocation(parseLocationValue(recurringTemplate.location));
   }, [recurringTemplate, editingMovement]);
 
   // Pre-populate form from OCR/initial movement data
@@ -255,9 +260,6 @@ const AddView: React.FC<AddViewProps> = ({
     if (initialMovement.date) {
       const parsedDate = parseDateFromDDMMYYYY(initialMovement.date);
       if (parsedDate) setSelectedDate(parsedDate);
-    }
-    if (initialMovement.location) {
-      setSelectedLocation(parseLocationValue(initialMovement.location));
     }
     if (initialMovement.transactions && initialMovement.transactions.length > 0) {
       const mappedTransactions: ITransaction[] = initialMovement.transactions.map((t, index) => ({
@@ -475,7 +477,7 @@ const AddView: React.FC<AddViewProps> = ({
       description: description.trim(),
       category: selectedCategory,
       date: formattedDate,
-      location: serializeLocationValue(selectedLocation),
+      location: serializeLocationValue(locationField.location),
       transactions: transactionsData,
     };
 
@@ -709,9 +711,7 @@ const AddView: React.FC<AddViewProps> = ({
           {/* Location */}
           <InputGroup>
             <LocationPicker
-              value={selectedLocation.address}
-              location={selectedLocation}
-              onChange={setSelectedLocation}
+              {...locationField}
               label="Location"
               placeholder="Enter location"
               googleMapsApiKey={process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_API_KEY}

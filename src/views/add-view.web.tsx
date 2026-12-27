@@ -39,6 +39,8 @@ interface AddViewProps {
   onToast?: (status: ToastStatus) => void;
 }
 
+const FORM_HORIZONTAL_INSET = 6;
+
 const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onClose, onToast }) => {
   const router = useRouter();
 
@@ -206,6 +208,7 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
     { light: '#FFFFFF', dark: '#1D211F' },
     'menuBackground',
   );
+  const totalBorderColor = useThemeColor({}, 'cardBorder');
   const accentTextColor = '#2F4F3F';
 
   const compactSelectStyle: React.CSSProperties = {
@@ -611,14 +614,11 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
               googleMapsApiKey={process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY}
             />
           </InputGroup>
-
-          {/* Spacer to scroll content above the bottom section */}
-          <View style={{ height: 128 }} />
         </ScrollView>
       </View>
 
       {/* Bottom Total and Submit */}
-      <View style={styles.bottomSection}>
+      <View style={[styles.bottomSection, { borderColor: totalBorderColor }]}>
         <View style={styles.totalRow}>
           <ThemedText style={styles.totalLabel}>Total</ThemedText>
           <ThemedText style={styles.totalAmount}>
@@ -655,7 +655,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 6,
+    paddingHorizontal: FORM_HORIZONTAL_INSET,
     paddingBottom: 12,
   },
   headerContainer: {
@@ -716,15 +716,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#2F4F3F',
   },
   bottomSection: {
-    position: 'absolute',
-    bottom: 10,
-    left: 10,
-    right: 10,
+    marginBottom: 10,
+    marginHorizontal: FORM_HORIZONTAL_INSET,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,
     padding: 14,
-    borderRadius: 20,
+    borderWidth: 1,
+    borderRadius: 16,
     backgroundColor: '#2F4F3F',
     boxShadow: '0 10px 32px rgba(17, 31, 24, 0.12)',
   },

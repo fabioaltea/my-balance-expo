@@ -20,8 +20,9 @@ export const QUERY_KEYS = {
   // Transactions
   transactions: {
     all: ['transactions'] as const,
+    // Reload persisted transactions parsed before decimal points were supported.
     filtered: (filters?: TransactionFilters) =>
-      ['transactions', 'filtered', filters ?? {}] as const,
+      ['transactions', 'filtered', 2, filters ?? {}] as const,
     byId: (id: string) => ['transactions', id] as const,
     summary: (period: string) => ['transactions', 'summary', period] as const,
   },

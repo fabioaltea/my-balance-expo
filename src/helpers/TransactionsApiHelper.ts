@@ -3,11 +3,20 @@ import type { Transaction } from '../types/models';
 
 export class TransactionsApiHelper {
   /**
-   * Parse an amount string (euro format with dots/commas) to a number.
+   * Parse a decimal amount from the API or a locale-formatted sheet value.
    */
   static parseAmount(amountStr: string): number {
-    const cleaned = amountStr?.replace?.(/[€\s]/g, '')?.replace('.', '').replace?.(',', '.') || '0';
-    return parseFloat(cleaned);
+    const cleaned = amountStr?.replace?.(/[€\s]/g, '') || '0';
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      return parseFloat(cleaned.replace(/\./g, '').replace(',', '.'));
+    }
+
+    // Older sheet values can use dots to group whole euros (e.g. "1.234").
+    if (/^[+-]?\d{1,3}(?:\.\d{3})+$/.test(cleaned)) {
+      return parseFloat(cleaned.replace(/\./g, ''));
+    }
+
+    return parseFloat(cleaned.replace(/,/g, ''));
   }
 
   /**

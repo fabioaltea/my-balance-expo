@@ -1,5 +1,5 @@
 import React, { useId, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Pressable } from '@/src/components/core/interactive';
 import Svg, {
   Circle,
@@ -40,12 +40,15 @@ interface TimeSeriesChartProps {
   periods: ChartPeriod[];
   series: ChartSeries[];
   height?: number;
+  labelAllPeriods?: boolean;
   selectedKey?: string | null;
   onHoverKeyChange?: (key: string | null) => void;
   onSelectKey?: (key: string) => void;
   onPeriodPress?: (index: number) => void;
   showLegend?: boolean;
+  legendMinSeries?: number;
   areaSeriesId?: string;
+  projection?: { anchorKey: string; forecastAnchorKey?: string; historyFraction: number };
   emptyLabel?: string;
   footerSummary: (index: number) => { label: string; value: number; color?: string };
 }
@@ -76,12 +79,15 @@ export default function TimeSeriesChart({
   periods,
   series,
   height,
+  labelAllPeriods = false,
   selectedKey,
   onHoverKeyChange,
   onSelectKey,
   onPeriodPress,
   showLegend = true,
+  legendMinSeries = 3,
   areaSeriesId,
+  projection,
   emptyLabel = 'No data for this period',
   footerSummary,
 }: TimeSeriesChartProps) {
@@ -103,8 +109,9 @@ export default function TimeSeriesChart({
     );
   };
 
+  const hoveredKey = periods.some((period) => period.key === localHover) ? localHover : null;
   const selected =
-    localHover ?? selectedKey ?? (onSelectKey ? null : localSelection) ?? periods.at(-1)?.key;
+    hoveredKey ?? selectedKey ?? (onSelectKey ? null : localSelection) ?? periods.at(-1)?.key;
   const foundIndex = periods.findIndex((period) => period.key === selected);
   const selectedIndex = foundIndex >= 0 ? foundIndex : Math.max(0, periods.length - 1);
   const graph = useMemo(() => {
@@ -121,33 +128,70 @@ export default function TimeSeriesChart({
       .domain([min - padding, max + padding])
       .range([plotBottom, TOP])
       .nice(3);
-    const x = scalePoint<string>()
+    const spacedX = scalePoint<string>()
       .domain(periods.map((period) => period.key))
       .range([LEFT, plotRight])
       .padding(0.5);
+    const anchor = periods.findIndex((period) => period.key === projection?.anchorKey);
+    const forecastAnchor = periods.findIndex(
+      (period) => period.key === projection?.forecastAnchorKey,
+    );
+    const splitX =
+      projection && anchor >= 0
+        ? LEFT + (plotRight - LEFT) * projection.historyFraction
+        : undefined;
+    const positions = periods.map(({ key }, index) => {
+      if (splitX === undefined) return spacedX(key) ?? LEFT;
+      if (index === anchor) return splitX;
+      if (index < anchor) return LEFT + ((splitX - LEFT) * (index + 0.5)) / anchor;
+      return splitX + ((plotRight - splitX) * (index - anchor)) / (periods.length - anchor - 0.5);
+    });
+    const x = new Map(periods.map(({ key }, index) => [key, positions[index]]));
+    const hitWidths = positions.map((position, index) => {
+      const left = index === 0 ? LEFT : (positions[index - 1] + position) / 2;
+      const right =
+        index === positions.length - 1 ? plotRight : (position + positions[index + 1]) / 2;
+      return right - left;
+    });
     const paths = series.map((entry) => {
-      const points = periods.map((period, index) => ({
-        x: x(period.key) ?? LEFT,
-        y: y(entry.values[index] ?? 0),
+      const points = periods.map((_, index) => ({
+        x: positions[index],
+        y: Number.isFinite(entry.values[index]) ? y(entry.values[index]) : NaN,
       }));
+      const drawLine = line<(typeof points)[number]>()
+        .defined((point) => Number.isFinite(point.y))
+        .x((point) => point.x)
+        .y((point) => point.y)
+        .curve(curveMonotoneX);
       return {
         ...entry,
         points,
-        linePath:
-          line<(typeof points)[number]>()
-            .x((point) => point.x)
-            .y((point) => point.y)
-            .curve(curveMonotoneX)(points) ?? '',
+        linePath: drawLine(forecastAnchor < 0 ? points : points.slice(0, forecastAnchor + 1)) ?? '',
+        projectedPath: forecastAnchor < 0 ? null : drawLine(points.slice(forecastAnchor)),
         areaPath:
           area<(typeof points)[number]>()
+            .defined((point) => Number.isFinite(point.y))
             .x((point) => point.x)
             .y0(y(0))
             .y1((point) => point.y)
-            .curve(curveMonotoneX)(points) ?? '',
+            .curve(curveMonotoneX)(
+            forecastAnchor < 0 ? points : points.slice(0, forecastAnchor + 1),
+          ) ?? '',
       };
     });
-    return { x, y, paths, plotRight, plotBottom, ticks: y.ticks(3) };
-  }, [periods, series, size]);
+    return {
+      x,
+      y,
+      paths,
+      plotRight,
+      plotBottom,
+      positions,
+      hitWidths,
+      splitX,
+      anchor,
+      ticks: y.ticks(3),
+    };
+  }, [periods, series, size, projection]);
 
   if (periods.length === 0 || series.length === 0) {
     return (
@@ -158,9 +202,26 @@ export default function TimeSeriesChart({
   }
 
   const selectedPeriod = periods[selectedIndex];
+  const labelIndexes =
+    graph && graph.splitX !== undefined
+      ? periods
+          .map((_, index) => index)
+          .filter((index) => {
+            if (!periods[index].label) return false;
+            if (labelAllPeriods) return true;
+            if (index === 0 || index === graph.anchor || index === periods.length - 1) return true;
+            const leftGap = index === graph.anchor + 1 ? 32 : 24;
+            return (
+              graph.positions[index] - graph.positions[index - 1] >= leftGap &&
+              graph.positions[index + 1] - graph.positions[index] >= 24
+            );
+          })
+      : [...new Set([0, Math.floor((periods.length - 1) / 2), periods.length - 1])];
   const summary = footerSummary(selectedIndex);
-  const formattedSummary =
-    size.width >= 450
+  const hasSummary = Number.isFinite(summary.value);
+  const formattedSummary = !hasSummary
+    ? '—'
+    : size.width >= 450
       ? exactAmount(summary.value)
       : `${summary.value < 0 ? '−' : ''}€${compactAmount(Math.abs(summary.value))}`;
   const hover = (key: string | null) => {
@@ -173,7 +234,12 @@ export default function TimeSeriesChart({
       <View style={styles.plot} onLayout={onLayout}>
         {graph && (
           <>
-            <Svg width={size.width} height={size.height} accessible={false}>
+            <Svg
+              width={size.width}
+              height={size.height}
+              accessible={Platform.OS === 'web' ? undefined : false}
+              aria-hidden={Platform.OS === 'web' ? true : undefined}
+            >
               <GradientDefs>
                 {graph.paths.map((entry) => (
                   <LinearGradient
@@ -201,6 +267,25 @@ export default function TimeSeriesChart({
                   />
                 </SvgClipPath>
               </GradientDefs>
+              {graph.splitX !== undefined && (
+                <>
+                  <Rect
+                    x={graph.splitX}
+                    y={TOP}
+                    width={graph.plotRight - graph.splitX}
+                    height={graph.plotBottom - TOP}
+                    fill={mutedColor}
+                    opacity={0.08}
+                  />
+                  <Line
+                    x1={graph.splitX}
+                    x2={graph.splitX}
+                    y1={TOP}
+                    y2={graph.plotBottom}
+                    stroke={gridColor}
+                  />
+                </>
+              )}
               {graph.ticks.map((tick) => (
                 <G key={tick}>
                   <Line
@@ -239,6 +324,17 @@ export default function TimeSeriesChart({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
+                    {entry.projectedPath && (
+                      <Path
+                        d={entry.projectedPath}
+                        fill="none"
+                        stroke={entry.color}
+                        strokeWidth={2.1}
+                        strokeDasharray="6 4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
                     {entry.id === 'balance' && (
                       <Path
                         d={entry.linePath}
@@ -256,8 +352,8 @@ export default function TimeSeriesChart({
               {selectedPeriod && (
                 <>
                   <Line
-                    x1={graph.x(selectedPeriod.key) ?? LEFT}
-                    x2={graph.x(selectedPeriod.key) ?? LEFT}
+                    x1={graph.x.get(selectedPeriod.key) ?? LEFT}
+                    x2={graph.x.get(selectedPeriod.key) ?? LEFT}
                     y1={TOP}
                     y2={graph.plotBottom}
                     stroke={mutedColor}
@@ -265,22 +361,24 @@ export default function TimeSeriesChart({
                     strokeDasharray="3 4"
                     opacity={0.65}
                   />
-                  {graph.paths.map((entry) => (
-                    <G key={entry.id}>
-                      <Circle
-                        cx={entry.points[selectedIndex]?.x ?? LEFT}
-                        cy={entry.points[selectedIndex]?.y ?? graph.y(0)}
-                        r={5}
-                        fill={
-                          entry.id === 'balance' && (entry.values[selectedIndex] ?? 0) < 0
-                            ? '#D07862'
-                            : entry.color
-                        }
-                        stroke={textColor}
-                        strokeWidth={1.5}
-                      />
-                    </G>
-                  ))}
+                  {graph.paths
+                    .filter((entry) => Number.isFinite(entry.points[selectedIndex]?.y))
+                    .map((entry) => (
+                      <G key={entry.id}>
+                        <Circle
+                          cx={entry.points[selectedIndex]?.x ?? LEFT}
+                          cy={entry.points[selectedIndex]?.y ?? graph.y(0)}
+                          r={5}
+                          fill={
+                            entry.id === 'balance' && (entry.values[selectedIndex] ?? 0) < 0
+                              ? '#D07862'
+                              : entry.color
+                          }
+                          stroke={textColor}
+                          strokeWidth={1.5}
+                        />
+                      </G>
+                    ))}
                 </>
               )}
               <Rect
@@ -300,31 +398,39 @@ export default function TimeSeriesChart({
                   {compactAmount(tick)}
                 </Text>
               ))}
-              {[0, Math.floor((periods.length - 1) / 2), periods.length - 1]
-                .filter((index, position, all) => all.indexOf(index) === position)
-                .map((index) => (
-                  <Text
-                    key={periods[index].key}
-                    style={[
-                      styles.xLabel,
-                      {
-                        color: mutedColor,
-                        left: (graph.x(periods[index].key) ?? LEFT) - 24,
-                        top: graph.plotBottom + 5,
-                      },
-                    ]}
-                  >
-                    {periods[index].label}
-                  </Text>
-                ))}
+              {labelIndexes.map((index) => (
+                <Text
+                  key={periods[index].key}
+                  style={[
+                    styles.xLabel,
+                    {
+                      color: mutedColor,
+                      left: (graph.x.get(periods[index].key) ?? LEFT) - 24,
+                      top: graph.plotBottom + 5,
+                    },
+                  ]}
+                >
+                  {periods[index].label}
+                </Text>
+              ))}
             </View>
             <View style={[styles.hitRow, { left: LEFT, right: RIGHT, top: TOP, bottom: BOTTOM }]}>
               {periods.map((period, index) => (
                 <Pressable
                   key={period.key}
-                  style={styles.hitTarget}
+                  style={
+                    graph.splitX === undefined
+                      ? styles.hitTarget
+                      : { width: graph.hitWidths[index] }
+                  }
                   accessibilityRole="button"
-                  accessibilityLabel={`${period.detail}. ${series.map((entry) => `${entry.name} ${exactAmount(entry.values[index] ?? 0)}`).join(', ')}`}
+                  aria-pressed={index === selectedIndex}
+                  accessibilityLabel={`${period.detail}. ${
+                    series
+                      .filter((entry) => Number.isFinite(entry.values[index]))
+                      .map((entry) => `${entry.name} ${exactAmount(entry.values[index])}`)
+                      .join(', ') || 'No data.'
+                  }`}
                   onHoverIn={() => hover(period.key)}
                   onHoverOut={() => hover(null)}
                   onFocus={() => hover(period.key)}
@@ -350,7 +456,9 @@ export default function TimeSeriesChart({
         </Text>
         <Text
           style={[styles.summaryValue, { color: summary.color ?? textColor }]}
-          accessibilityLabel={`${summary.label} ${exactAmount(summary.value)}`}
+          accessibilityLabel={
+            hasSummary ? `${summary.label} ${exactAmount(summary.value)}` : summary.label
+          }
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.85}
@@ -358,7 +466,7 @@ export default function TimeSeriesChart({
           {formattedSummary}
         </Text>
       </View>
-      {showLegend && series.length > 2 && (
+      {showLegend && series.length >= legendMinSeries && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}

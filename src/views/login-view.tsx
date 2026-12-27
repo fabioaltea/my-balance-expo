@@ -1,193 +1,137 @@
-import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, Alert, Image } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { TouchableOpacity } from '@/src/components/core/interactive';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useThemeColor } from '@/src/hooks/use-theme-color';
 import { useAuthContext } from '../state/AuthProvider';
 
-const LoginScreen: React.FC = () => {
-  const { loginWithGoogle, isLoading, error, clearError } = useAuthContext();
+export default function LoginScreen() {
+  const { loginWithGoogle, error, clearError } = useAuthContext();
+  const [pending, setPending] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const background = useThemeColor({}, 'background');
+  const wash = useThemeColor({ light: '#E8F2ED', dark: '#1C2A25' }, 'menuBackground');
+  const text = useThemeColor({}, 'text');
+  const muted = useThemeColor({}, 'tabIconDefault');
+  const border = useThemeColor({}, 'cardBorder');
+  const accent = useThemeColor({ light: '#2F4F3F', dark: '#A8D9BE' }, 'tint');
+  const errorBackground = useThemeColor({ light: '#FCEFEB', dark: '#352623' }, 'menuBackground');
+  const errorText = useThemeColor({ light: '#8D3326', dark: '#FAC2B6' }, 'text');
+  const message = loginError ?? error;
 
-  const handleGoogleLogin = async () => {
-    try {
-      await loginWithGoogle();
-    } catch (error) {
-      Alert.alert(
-        'Login Error',
-        error instanceof Error ? error.message : 'An error occurred during login',
-      );
-    }
-  };
-
-  const handleDismissError = () => {
+  const dismissError = () => {
+    setLoginError(null);
     clearError();
   };
 
-  return (
-    <LinearGradient colors={['#2F4F3F', '#0c2d1cff']} style={styles.container}>
-      <View style={styles.content}>
-        {/* Logo/Title */}
-        <View style={styles.header}>
-          <Image source={require('../../assets/images/icon.png')} style={styles.logo} />
-          <Text style={styles.title}>MyBalance</Text>
-          <Text style={styles.subtitle}>Your personal finance tracker</Text>
-        </View>
+  const handleGoogleLogin = async () => {
+    dismissError();
+    setPending(true);
+    try {
+      await loginWithGoogle();
+    } catch (failure) {
+      setLoginError(failure instanceof Error ? failure.message : 'Could not sign in with Google.');
+    } finally {
+      setPending(false);
+    }
+  };
 
-        {/* Login Button */}
-        <View style={styles.loginSection}>
-          <TouchableOpacity
-            style={[styles.loginButton, isLoading && styles.loginButtonDisabled]}
-            onPress={handleGoogleLogin}
-            disabled={isLoading}
-          >
-            {isLoading ? (
-              <ActivityIndicator color="white" size="small" />
-            ) : (
-              <>
-                <Ionicons name="logo-google" size={24} color="white" />
-                <Text style={styles.loginButtonText}>Sign in with Google</Text>
-              </>
-            )}
-          </TouchableOpacity>
-          {error && (
-            <View style={styles.errorContainer}>
-              <View style={[styles.errorContent]}>
-                <View style={styles.errorHeader}>
-                  <Text style={styles.errorText}>{error}</Text>
-                  <TouchableOpacity onPress={handleDismissError} style={styles.errorCloseButton}>
-                    <Ionicons name="close" size={20} color="white" />
+  return (
+    <SafeAreaProvider>
+      <LinearGradient colors={[wash, background, background]} style={styles.screen}>
+        <StatusBar style="auto" />
+        <SafeAreaView style={styles.screen}>
+          <ScrollView contentContainerStyle={styles.center}>
+            <View style={styles.content}>
+              <Image source={require('../../assets/images/icon.png')} style={styles.logo} />
+              <Text style={[styles.brand, { color: text }]}>MyBalance</Text>
+              <View style={[styles.divider, { borderColor: border }]} />
+              <Text accessibilityRole="header" style={[styles.title, { color: text }]}>
+                Sign in
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Sign in with Google"
+                accessibilityState={{ busy: pending, disabled: pending }}
+                disabled={pending}
+                onPress={handleGoogleLogin}
+                style={[styles.button, { backgroundColor: accent }, pending && styles.pending]}
+              >
+                {pending ? (
+                  <ActivityIndicator size="small" color={background} style={styles.buttonIcon} />
+                ) : (
+                  <Ionicons
+                    name="logo-google"
+                    size={20}
+                    color={background}
+                    style={styles.buttonIcon}
+                  />
+                )}
+                <Text style={[styles.buttonLabel, { color: background }]}>Sign in with Google</Text>
+              </TouchableOpacity>
+              {message && (
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={[styles.error, { backgroundColor: errorBackground }]}
+                >
+                  <Text style={[styles.errorText, { color: errorText }]}>{message}</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss sign-in error"
+                    onPress={dismissError}
+                    style={styles.dismiss}
+                  >
+                    <Ionicons name="close" size={20} color={errorText} />
                   </TouchableOpacity>
                 </View>
+              )}
+              <View style={styles.privacy}>
+                <Ionicons name="shield-checkmark-outline" size={16} color={accent} />
+                <Text style={[styles.privacyText, { color: muted }]}>
+                  Your data stays in Google Sheets
+                </Text>
               </View>
             </View>
-          )}
-        </View>
-
-        {/* Features */}
-        <View style={styles.features}>
-          <View style={styles.feature}>
-            <Ionicons name="shield-checkmark" size={24} color="rgba(255,255,255,0.8)" />
-            <Text style={styles.featureText}>Your data stays in Google Sheets</Text>
-          </View>
-          <View style={styles.feature}>
-            <Ionicons name="sync" size={24} color="rgba(255,255,255,0.8)" />
-            <Text style={styles.featureText}>Real-time synchronization</Text>
-          </View>
-          <View style={styles.feature}>
-            <Ionicons name="analytics" size={24} color="rgba(255,255,255,0.8)" />
-            <Text style={styles.featureText}>Comprehensive analytics</Text>
-          </View>
-        </View>
-      </View>
-    </LinearGradient>
+          </ScrollView>
+        </SafeAreaView>
+      </LinearGradient>
+    </SafeAreaProvider>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: 60,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: 'white',
-    marginTop: 16,
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: 'rgba(255,255,255,0.8)',
-    textAlign: 'center',
-  },
-  logo: {
-    width: 100,
-    height: 100,
-    marginBottom: 16,
-    borderRadius: 20,
-  },
-  loginSection: {
-    width: '100%',
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  errorContainer: {
-    marginBottom: 16,
-    display: 'flex',
-    justifyContent: 'center',
-    minWidth: 400,
-  },
-  errorContent: {
-    backgroundColor: 'rgba(255, 0, 0, 0.1)',
-    borderColor: 'rgba(255, 0, 0, 0.3)',
-    borderWidth: 1,
-    borderRadius: 22,
+  screen: { flex: 1 },
+  center: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  content: { width: '100%', maxWidth: 380 },
+  logo: { width: 64, height: 64, borderRadius: 16, marginBottom: 16 },
+  brand: { fontSize: 38, fontWeight: '700' },
+  divider: { borderBottomWidth: 1, marginVertical: 24 },
+  title: { fontSize: 21, fontWeight: '600', marginBottom: 14 },
+  button: {
+    minHeight: 52,
+    borderRadius: 8,
     paddingVertical: 12,
     paddingHorizontal: 16,
-    display: 'flex',
-    alignItems: 'center',
-    width: 'auto',
-  },
-  errorHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  errorText: {
-    color: 'white',
-    fontSize: 14,
-    flex: 1,
-    paddingRight: 8,
-    textOverflow: 'wrap',
-  },
-  errorCloseButton: {
-    padding: 4,
-  },
-  loginButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    paddingHorizontal: 24,
-    borderRadius: 22,
-    paddingVertical: 16,
-    marginBottom: 16,
-    minWidth: 200,
     justifyContent: 'center',
+    gap: 12,
   },
-  loginButtonDisabled: {
-    opacity: 0.6,
-  },
-  loginButtonText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: '600',
-    marginLeft: 12,
-  },
-  description: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 14,
-    textAlign: 'center',
-    maxWidth: 280,
-  },
-  features: {},
-  feature: {
+  buttonIcon: { width: 20, textAlign: 'center' },
+  buttonLabel: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
+  pending: { opacity: 0.85 },
+  error: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16,
+    borderRadius: 8,
+    marginTop: 12,
+    paddingLeft: 12,
   },
-  featureText: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 14,
-    marginLeft: 12,
-  },
+  errorText: { flex: 1, fontSize: 14, lineHeight: 20, paddingVertical: 10 },
+  dismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  privacy: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 18 },
+  privacyText: { flexShrink: 1, fontSize: 13, lineHeight: 19 },
 });
-
-export default LoginScreen;

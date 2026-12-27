@@ -3,8 +3,10 @@ import MovementsCard from '@/src/components/cards/movements/recent-movements-car
 import RecurringMovementsCard from '@/src/components/cards/movements/recurring-movements-card';
 import UnconfirmedMovementsCard from '@/src/components/cards/movements/unconfirmed-movements-card';
 import ForecastCard from '@/src/components/cards/forecast-card';
+import CashFlowForecastCard from '@/src/components/cards/cash-flow-forecast-card';
+import CardStack from '@/src/components/layout/card-stack.web';
 import PeriodPicker from '@/src/components/ui/period-chips-picker';
-import { View, StyleSheet, Animated, RefreshControl, Text } from 'react-native';
+import { View, StyleSheet, Animated, RefreshControl, Text, Platform } from 'react-native';
 import React, { useState, useMemo, useRef } from 'react';
 import Pager from '@/src/components/ui/pager';
 import { DATE_RANGES } from '@/src/state';
@@ -112,7 +114,7 @@ const HomeView: React.FC<HomeViewProps> = ({
 
   // Calculate forecast for the current period
   const currentForecast = useMemo(() => {
-    return calculateForecast(dateRange.startDate, dateRange.endDate);
+    return Platform.OS === 'web' ? null : calculateForecast(dateRange.startDate, dateRange.endDate);
   }, [dateRange, calculateForecast]);
 
   // Reset transitioning state when data finishes loading
@@ -218,6 +220,17 @@ const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
+  const summaryCard = (
+    <SummaryCard
+      income={cashFlow.income}
+      expense={cashFlow.expense}
+      points={cashFlow.points}
+      isTransitioning={isPeriodTransitioning}
+      movementFilter={movementFilter}
+      onMovementFilterChange={handleMovementFilterChange}
+    />
+  );
+
   return (
     <View style={{ flex: 1 }}>
       {accounts.length > 0 ? (
@@ -275,24 +288,37 @@ const HomeView: React.FC<HomeViewProps> = ({
       >
         <View onLayout={(e) => setStickyOffset(e.nativeEvent.layout.height)}>
           <PeriodPicker setDateRange={handleDateRangeChange} isLoading={isLoading} />
-          <Pager
-            style={{ height: 234, marginHorizontal: -16, marginBottom: 8 }}
-            selectedPage={summaryPagerIndex}
-            onPageSelected={setSummaryPagerIndex}
-            scrollEnabled={isCurrentPeriod && currentForecast.hasEnoughData}
-          >
-            <SummaryCard
-              income={cashFlow.income}
-              expense={cashFlow.expense}
-              points={cashFlow.points}
-              isTransitioning={isPeriodTransitioning}
-              movementFilter={movementFilter}
-              onMovementFilterChange={handleMovementFilterChange}
-            />
-            {currentForecast.hasEnoughData && (
-              <ForecastCard forecast={currentForecast} isTransitioning={isPeriodTransitioning} />
-            )}
-          </Pager>
+          {Platform.OS === 'web' ? (
+            <View style={styles.summaryStack}>
+              <CardStack
+                cards={[
+                  { label: 'Cash flow', content: summaryCard },
+                  {
+                    label: 'Forecast',
+                    content: (
+                      <CashFlowForecastCard
+                        account={selectedAccount}
+                        startDate={dateRange.startDate}
+                        endDate={dateRange.endDate}
+                      />
+                    ),
+                  },
+                ]}
+              />
+            </View>
+          ) : (
+            <Pager
+              style={{ height: 234, marginHorizontal: -16, marginBottom: 8 }}
+              selectedPage={summaryPagerIndex}
+              onPageSelected={setSummaryPagerIndex}
+              scrollEnabled={isCurrentPeriod && Boolean(currentForecast?.hasEnoughData)}
+            >
+              {summaryCard}
+              {currentForecast?.hasEnoughData && (
+                <ForecastCard forecast={currentForecast} isTransitioning={isPeriodTransitioning} />
+              )}
+            </Pager>
+          )}
         </View>
 
         <ViewModePicker
@@ -328,4 +354,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     flexGrow: 1,
   },
+  summaryStack: { height: 234, marginBottom: 8 },
 });

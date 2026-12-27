@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
-import { View, StyleSheet, ScrollView, Animated, Text } from 'react-native';
+import { View, StyleSheet, ScrollView, Animated, Text, Platform } from 'react-native';
 import { TouchableOpacity } from '@/src/components/core/interactive';
 import { useDataContext } from '@/src/state/DataProvider';
 import { ChartDataHelper } from '@/src/helpers/ChartDataHelper';
@@ -17,6 +17,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import ModalPanel from '@/src/components/ui/modal-panel';
 import { ThemedText } from '@/src/components/core/themed-text';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import {
+  ForecastChart,
+  ForecastFocusPanel,
+  type ForecastChartKind,
+} from '@/src/components/charts/forecast-chart';
+import { buildCashFlowForecast } from '@/src/helpers/CashFlowForecast';
+import { getMonthEnd, getMonthStart, getYearEnd, getYearStart } from '@/src/utils/dateUtils';
 
 const MONTHS_TO_SHOW = 12;
 const YEARS_TO_SHOW = 6;
@@ -40,7 +47,9 @@ const FULL_MONTH_NAMES = [
 ];
 
 const ChartsView: React.FC = () => {
-  const { transactions, movements, accounts, isLoading } = useDataContext();
+  const { transactions, movements, recurringMovements, accounts, isLoading, error } =
+    useDataContext();
+  const web = Platform.OS === 'web';
   const cardBackground = useThemeColor({}, 'cardBackground');
   const textColor = useThemeColor({}, 'text');
   const subtleTextColor = useThemeColor({}, 'tabIconDefault');
@@ -66,6 +75,21 @@ const ChartsView: React.FC = () => {
   // State for navigation offset (0 = current period, 1 = 1 month ago, etc.)
   const [monthOffset, setMonthOffset] = useState(0);
   const [yearOffset, setYearOffset] = useState(0);
+  const [expandedForecast, setExpandedForecast] = useState<ForecastChartKind | null>(null);
+  const forecast = useMemo(() => {
+    if (!web) return null;
+    const now = new Date();
+    const month = new Date(now.getFullYear(), now.getMonth() - monthOffset, 1);
+    const year = now.getFullYear() - yearOffset;
+    const period =
+      viewMode === 'months'
+        ? {
+            startDate: getMonthStart(month.getFullYear(), month.getMonth()),
+            endDate: getMonthEnd(month.getFullYear(), month.getMonth()),
+          }
+        : { startDate: getYearStart(year), endDate: getYearEnd(year) };
+    return buildCashFlowForecast({ movements, recurringMovements, account: 'All', ...period });
+  }, [web, monthOffset, yearOffset, viewMode, movements, recurringMovements]);
 
   // State for balance modal
   const [isModalVisible, setIsModalVisible] = useState(false);
@@ -175,6 +199,12 @@ const ChartsView: React.FC = () => {
   }, [incomeExpenseYearlyRaw]);
 
   const incomeExpenseData = viewMode === 'months' ? incomeExpenseMonthly : incomeExpenseYearly;
+  const forecastProps = {
+    forecast,
+    isLoading,
+    error,
+    balanceHistory: chartData,
+  };
 
   // Calculate expense breakdown data
   const expenseBreakdownMonthly = useMemo(
@@ -501,32 +531,78 @@ const ChartsView: React.FC = () => {
         scrollEventThrottle={16}
       >
         {/* Balance History Chart */}
-        <Text style={[styles.chartLabel, { color: textColor, marginTop: 0 }]}>Balance History</Text>
+        {web ? (
+          <View style={[styles.chartHeaderRow, { marginTop: 0 }]}>
+            <Text style={[styles.webChartLabel, { color: textColor }]}>Balance</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Expand balance"
+              onPress={() => setExpandedForecast('balance')}
+              style={styles.forecastExpand}
+            >
+              <MaterialIcons name="open-in-full" size={17} color={textColor} />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <Text style={[styles.chartLabel, { color: textColor, marginTop: 0 }]}>
+            Balance History
+          </Text>
+        )}
         <Card backgroundColor={cardBackground} color={textColor}>
-          <StackedBarChart
-            data={chartData}
-            height={200}
-            showLabels={true}
-            showYAxis={true}
-            showLegend={false}
-            showTotal={false}
-            onBarPress={handleBarPress}
-            viewMode={viewMode}
-          />
+          {web ? (
+            <ForecastChart kind="balance" height={200} {...forecastProps} />
+          ) : (
+            <StackedBarChart
+              data={chartData}
+              height={200}
+              showLabels={true}
+              showYAxis={true}
+              showLegend={false}
+              showTotal={false}
+              onBarPress={handleBarPress}
+              viewMode={viewMode}
+            />
+          )}
         </Card>
 
         {/* Income/Expense Chart */}
-        <Text style={[styles.chartLabel, { color: textColor }]}>Income & Expenses</Text>
+        {web ? (
+          <View style={styles.chartHeaderRow}>
+            <Text style={[styles.webChartLabel, { color: textColor }]}>Income &amp; Expenses</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Expand income and expenses"
+              onPress={() => setExpandedForecast('cashflow')}
+              style={styles.forecastExpand}
+            >
+              <MaterialIcons name="open-in-full" size={17} color={textColor} />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <Text style={[styles.chartLabel, { color: textColor }]}>Income &amp; Expenses</Text>
+        )}
         <Card backgroundColor={cardBackground} color={textColor}>
-          <IncomeExpenseChart
-            data={incomeExpenseData}
-            height={200}
-            showLabels={true}
-            showYAxis={true}
-            onBarPress={handleIncomeExpensePress}
-            viewMode={viewMode}
-          />
+          {web ? (
+            <ForecastChart kind="cashflow" height={200} {...forecastProps} />
+          ) : (
+            <IncomeExpenseChart
+              data={incomeExpenseData}
+              height={200}
+              showLabels={true}
+              showYAxis={true}
+              onBarPress={handleIncomeExpensePress}
+              viewMode={viewMode}
+            />
+          )}
         </Card>
+        {expandedForecast && (
+          <ForecastFocusPanel
+            kind={expandedForecast}
+            account="All"
+            onClose={() => setExpandedForecast(null)}
+            {...forecastProps}
+          />
+        )}
 
         {/* Expense Breakdown Chart */}
         <View style={styles.chartHeaderRow}>
@@ -883,6 +959,8 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingHorizontal: 10,
   },
+  webChartLabel: { fontSize: 18, fontWeight: '600', flexShrink: 1, marginRight: 8 },
+  forecastExpand: { width: 27, height: 27, alignItems: 'center', justifyContent: 'center' },
   groupByChip: {
     minHeight: 34,
     paddingVertical: 7,

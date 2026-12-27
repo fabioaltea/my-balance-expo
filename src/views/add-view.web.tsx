@@ -40,6 +40,7 @@ interface AddViewProps {
 }
 
 const FORM_HORIZONTAL_INSET = 6;
+const TOTAL_BAR_BOTTOM_INSET = 10;
 
 const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onClose, onToast }) => {
   const router = useRouter();
@@ -104,6 +105,7 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
   });
   const [isSaving, setIsSaving] = useState(false);
   const [isRecurrent, setIsRecurrent] = useState(false);
+  const [totalBarHeight, setTotalBarHeight] = useState(0);
   const hasManualCategorySelection = useRef(false);
   const [recurrenceSelection, setRecurrenceSelection] = useState<string>('new');
   const [recurrenceUnit, setRecurrenceUnit] = useState<string>('M');
@@ -482,7 +484,10 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
         <ScrollView
           showsVerticalScrollIndicator={false}
           pointerEvents={isSaving ? 'none' : 'auto'}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: totalBarHeight + TOTAL_BAR_BOTTOM_INSET },
+          ]}
         >
           {/* Description + Category + Date */}
           <InputGroup>
@@ -618,7 +623,10 @@ const AddView: React.FC<AddViewProps> = ({ editingMovementId, recurrenceId, onCl
       </View>
 
       {/* Bottom Total and Submit */}
-      <View style={[styles.bottomSection, { borderColor: totalBorderColor }]}>
+      <View
+        style={[styles.bottomSection, { borderColor: totalBorderColor }]}
+        onLayout={({ nativeEvent }) => setTotalBarHeight(nativeEvent.layout.height)}
+      >
         <View style={styles.totalRow}>
           <ThemedText style={styles.totalLabel}>Total</ThemedText>
           <ThemedText style={styles.totalAmount}>
@@ -656,7 +664,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: FORM_HORIZONTAL_INSET,
-    paddingBottom: 12,
   },
   headerContainer: {
     flexDirection: 'row',
@@ -716,8 +723,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#2F4F3F',
   },
   bottomSection: {
-    marginBottom: 10,
-    marginHorizontal: FORM_HORIZONTAL_INSET,
+    position: 'absolute',
+    bottom: TOTAL_BAR_BOTTOM_INSET,
+    left: FORM_HORIZONTAL_INSET,
+    right: FORM_HORIZONTAL_INSET,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,

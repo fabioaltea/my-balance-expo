@@ -5,6 +5,7 @@ import GooglePlacesSDK from 'react-native-google-places-sdk';
 import { useThemeColor } from '@/src/hooks/use-theme-color';
 import { isLocationResolved } from '@/src/utils/locationValue';
 import { LocationPickerProps, useLocationSearch } from './location-picker-shared';
+import AutofillHighlight from './autofill-highlight';
 import TextBox from './text-box.native';
 
 Mapbox.setAccessToken(process.env.EXPO_PUBLIC_MAPBOX_PUBLIC_TOKEN || '');
@@ -26,6 +27,7 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
   hasEditedAddress,
   onChangeText,
   onResolve,
+  autofillValue,
   label = 'Location',
   placeholder = 'Enter location...',
   googleMapsApiKey,
@@ -47,14 +49,16 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
 
   return (
     <View style={styles.cardContent}>
-      <TextBox
-        label={label}
-        value={location.address}
-        onChange={onChangeText}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        placeholder={placeholder}
-      />
+      <AutofillHighlight value={autofillValue}>
+        <TextBox
+          label={label}
+          value={location.address}
+          onChange={onChangeText}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          placeholder={placeholder}
+        />
+      </AutofillHighlight>
 
       {isLoading && (
         <ActivityIndicator size="small" color={placeholderColor} style={styles.loadingIcon} />

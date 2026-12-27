@@ -6,6 +6,7 @@ export interface LocationPickerProps {
   hasEditedAddress: boolean;
   onChangeText: (address: string) => void;
   onResolve: (requestedLocation: ILocation, coordinates: LocationCoordinates) => void;
+  autofillValue?: string;
   label?: string;
   placeholder?: string;
   googleMapsApiKey?: string;

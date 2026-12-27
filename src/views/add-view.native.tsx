@@ -8,7 +8,7 @@ import {
   Keyboard,
   Platform,
 } from 'react-native';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Crypto from 'expo-crypto';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -24,7 +24,8 @@ import { formatDateToDDMMYYYY, parseDateFromDDMMYYYY } from '@/src/utils/dateUti
 import { useRouter } from 'expo-router';
 import IconSymbol from '@/src/components/ui/icon-symbol';
 import LocationPicker from '@/src/components/ui/location-picker';
-import { useMovementLocation } from '@/src/hooks/useMovementLocation';
+import { useMovementDiscovery } from '@/src/hooks/useMovementDiscovery';
+import AutofillHighlight from '@/src/components/ui/autofill-highlight';
 import { useSpreadsheetMutation } from '@/src/hooks/useSpreadsheetMutation';
 import { TransactionsApiHelper } from '@/src/helpers/TransactionsApiHelper';
 import {
@@ -35,7 +36,6 @@ import {
   type OptimisticSnapshot,
 } from '@/src/helpers/TransactionsMutationHelpers';
 import type { Movement } from '@/src/state';
-import { MovementHelper } from '@/src/helpers/MovementHelper';
 import { serializeLocationValue } from '@/src/utils/locationValue';
 import TextBox from '@/src/components/ui/text-box';
 import ListPicker from '@/src/components/ui/list-picker.native';
@@ -54,7 +54,7 @@ interface AddViewProps {
   onToast?: (status: ToastStatus) => void;
 }
 
-const AddView: React.FC<AddViewProps> = ({
+const MovementForm: React.FC<AddViewProps> = ({
   editingMovementId,
   recurrenceId,
   initialMovement,
@@ -113,19 +113,30 @@ const AddView: React.FC<AddViewProps> = ({
   const isSubmitting =
     addMovement.isPending || updateMovement.isPending || deleteMovement.isPending;
 
-  const [description, setDescription] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedDate, setSelectedDate] = useState(new Date());
+  const sourceMovement = editingMovementId
+    ? editingMovement
+    : (recurringTemplate ?? initialMovement);
+  const [editedDescription, setDescription] = useState<string>();
+  const description = editedDescription ?? sourceMovement?.description ?? '';
+  const initialDate =
+    editingMovement?.date ??
+    (!editingMovementId && !recurringTemplate ? initialMovement?.date : undefined);
+  const [editedDate, setSelectedDate] = useState<Date>();
+  const selectedDate = useMemo(
+    () => editedDate ?? parseDateFromDDMMYYYY(initialDate ?? '') ?? new Date(),
+    [editedDate, initialDate],
+  );
   const [transactions, setTransactions] = useState<ITransaction[]>([]);
-  const locationSourceId = editingMovementId
-    ? `movement:${editingMovementId}`
-    : `recurrence:${recurrenceId ?? ''}`;
-  const initialLocation = editingMovement
-    ? editingMovement.location
-    : recurringTemplate
-      ? recurringTemplate.location
-      : initialMovement?.location;
-  const locationField = useMovementLocation(locationSourceId, initialLocation);
+  const discovery = useMovementDiscovery({
+    sourceId: editingMovementId ?? recurrenceId ?? '',
+    source: sourceMovement,
+    editingMovementId,
+    description,
+    date: selectedDate,
+    movements,
+    categories,
+  });
+  const { category: selectedCategory, locationField } = discovery;
   const [showTransactionPicker, setShowTransactionPicker] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<ITransaction | null>(null);
   const [showRecurrencyPicker, setShowRecurrencyPicker] = useState(false);
@@ -136,8 +147,7 @@ const AddView: React.FC<AddViewProps> = ({
   const [recurrenceStartDate, setRecurrenceStartDate] = useState<Date>(new Date());
   const [hasRecurrencePattern, setHasRecurrencePattern] = useState<boolean>(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const scrollViewRef = useRef<any>(null);
-  const hasManualCategorySelection = useRef(false);
+  const scrollViewRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -160,22 +170,6 @@ const AddView: React.FC<AddViewProps> = ({
     ? `Every ${recurrenceFrequency} ${recurrenceUnits[recurrenceUnit]}${recurrenceFrequency === 1 ? '' : 's'}`
     : 'Not set';
 
-  // Auto-predict category when description changes (only for new movements)
-  const handleDescriptionChange = (text: string) => {
-    setDescription(text);
-    if (!hasManualCategorySelection.current && !isEditing) {
-      const predicted = MovementHelper.predictCategory(text, movements, categories);
-      if (predicted) {
-        setSelectedCategory(predicted);
-      }
-    }
-  };
-
-  const handleCategoryChange = (value: string) => {
-    hasManualCategorySelection.current = true;
-    setSelectedCategory(value);
-  };
-
   const isEditing = !!editingMovementId;
   const isEditingRecurring =
     isEditing &&
@@ -185,24 +179,6 @@ const AddView: React.FC<AddViewProps> = ({
   // Pre-populate form when editing an existing movement
   useEffect(() => {
     if (!editingMovement) return;
-
-    setDescription(editingMovement.description);
-
-    if (editingMovement.status?.toLowerCase() === 'unconfirmed' && editingMovement.description) {
-      const predicted = MovementHelper.predictCategory(
-        editingMovement.description,
-        movements,
-        categories,
-      );
-      setSelectedCategory(predicted || editingMovement.category);
-    } else {
-      setSelectedCategory(editingMovement.category);
-    }
-
-    const parsedDate = parseDateFromDDMMYYYY(editingMovement.date);
-    if (parsedDate) {
-      setSelectedDate(parsedDate);
-    }
 
     // Map transactions from the movement
     const mappedTransactions: ITransaction[] = editingMovement.transactions.map((t, index) => ({
@@ -239,9 +215,6 @@ const AddView: React.FC<AddViewProps> = ({
   useEffect(() => {
     if (!recurringTemplate || editingMovement) return;
 
-    setDescription(recurringTemplate.description);
-    setSelectedCategory(recurringTemplate.category);
-
     const mappedTransactions: ITransaction[] = recurringTemplate.transactions.map((t, index) => ({
       id: index + 1,
       accountName: t.account,
@@ -255,12 +228,6 @@ const AddView: React.FC<AddViewProps> = ({
   useEffect(() => {
     if (!initialMovement || editingMovement || recurringTemplate) return;
 
-    if (initialMovement.description) setDescription(initialMovement.description);
-    if (initialMovement.category) setSelectedCategory(initialMovement.category);
-    if (initialMovement.date) {
-      const parsedDate = parseDateFromDDMMYYYY(initialMovement.date);
-      if (parsedDate) setSelectedDate(parsedDate);
-    }
     if (initialMovement.transactions && initialMovement.transactions.length > 0) {
       const mappedTransactions: ITransaction[] = initialMovement.transactions.map((t, index) => ({
         id: index + 1,
@@ -616,18 +583,20 @@ const AddView: React.FC<AddViewProps> = ({
           <InputGroup>
             <TextBox
               value={description}
-              onChange={handleDescriptionChange}
+              onChange={setDescription}
               label="Description"
               placeholder="Insert description"
             />
 
-            <ListPicker
-              value={selectedCategory}
-              onChange={handleCategoryChange}
-              items={allCategories}
-              label="Category"
-              placeholder="Select category"
-            />
+            <AutofillHighlight value={discovery.categoryAutofill}>
+              <ListPicker
+                value={selectedCategory}
+                onChange={discovery.onCategoryChange}
+                items={allCategories}
+                label="Category"
+                placeholder="Select category"
+              />
+            </AutofillHighlight>
 
             <DatePicker
               value={selectedDate}
@@ -712,6 +681,7 @@ const AddView: React.FC<AddViewProps> = ({
           <InputGroup>
             <LocationPicker
               {...locationField}
+              autofillValue={discovery.locationAutofill}
               label="Location"
               placeholder="Enter location"
               googleMapsApiKey={process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_API_KEY}
@@ -722,8 +692,6 @@ const AddView: React.FC<AddViewProps> = ({
               }}
             />
           </InputGroup>
-
-          {/* Spacer to scroll content above the bottom section */}
         </Animated.ScrollView>
 
         {/* Transaction Modal */}
@@ -787,7 +755,16 @@ const AddView: React.FC<AddViewProps> = ({
   );
 };
 
-export default AddView;
+export default function AddView(props: AddViewProps) {
+  const { selectedSpreadsheetId } = useAuthContext();
+  const key = JSON.stringify([
+    selectedSpreadsheetId,
+    props.editingMovementId,
+    props.recurrenceId,
+    props.initialMovement,
+  ]);
+  return <MovementForm key={key} {...props} />;
+}
 
 const styles = StyleSheet.create({
   container: {

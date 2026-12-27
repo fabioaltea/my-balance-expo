@@ -6,6 +6,7 @@ import { ThemedText } from '@/src/components/core/themed-text';
 import { useThemeColor } from '@/src/hooks/use-theme-color';
 import { isLocationResolved, LocationCoordinates } from '@/src/utils/locationValue';
 import { LocationPickerProps, useLocationSearch } from './location-picker-shared';
+import AutofillHighlight from './autofill-highlight';
 
 const LIBRARIES: 'places'[] = ['places'];
 const COLLAPSED_HEIGHT = 44;
@@ -18,6 +19,7 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
   hasEditedAddress,
   onChangeText,
   onResolve,
+  autofillValue,
   label = 'Location',
   placeholder = 'Enter location...',
   googleMapsApiKey,
@@ -89,28 +91,31 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
 
   return (
     <Animated.View style={[styles.cardContent, { height: cardHeight }]}>
-      <View style={styles.inputRow}>
-        <ThemedText type="default" style={styles.label}>
-          {label}
-        </ThemedText>
-        <TextInput
-          style={[
-            styles.textInput,
-            { color: textColor, backgroundColor: isInputHovered ? hoverColor : 'transparent' },
-          ]}
-          onPointerEnter={() => setIsInputHovered(true)}
-          onPointerLeave={() => setIsInputHovered(false)}
-          value={location.address}
-          onChangeText={onChangeText}
-          onFocus={onFocus}
-          onBlur={onBlur}
-          placeholder={placeholder}
-          placeholderTextColor={placeholderColor}
-        />
-        <View style={styles.inputIcon} pointerEvents="none" aria-hidden>
-          <MaterialIcons name="place" size={12} color={placeholderColor} />
+      <AutofillHighlight value={autofillValue}>
+        <View style={styles.inputRow}>
+          <ThemedText type="default" style={styles.label}>
+            {label}
+          </ThemedText>
+          <TextInput
+            accessibilityLabel={label}
+            style={[
+              styles.textInput,
+              { color: textColor, backgroundColor: isInputHovered ? hoverColor : 'transparent' },
+            ]}
+            onPointerEnter={() => setIsInputHovered(true)}
+            onPointerLeave={() => setIsInputHovered(false)}
+            value={location.address}
+            onChangeText={onChangeText}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            placeholder={placeholder}
+            placeholderTextColor={placeholderColor}
+          />
+          <View style={styles.inputIcon} pointerEvents="none" aria-hidden>
+            <MaterialIcons name="place" size={12} color={placeholderColor} />
+          </View>
         </View>
-      </View>
+      </AutofillHighlight>
 
       {isLoaded && markerPos && (
         <View style={styles.mapContainer}>
